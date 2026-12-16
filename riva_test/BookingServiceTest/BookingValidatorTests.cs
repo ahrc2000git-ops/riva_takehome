@@ -4,6 +4,7 @@ using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using Xunit;
+using static BookingServiceTest.TestTimestamps;
 
 namespace BookingServiceTest;
 
@@ -98,7 +99,7 @@ public sealed class BookingValidatorTests
     public void Validate_rejects_seconds_and_subsecond_precision(bool invalidStart, long ticks)
     {
         var start = invalidStart ? ValidStart.AddTicks(ticks) : ValidStart;
-        var end = invalidStart ? ValidStart.AddMinutes(15) : ValidStart.AddMinutes(15).AddTicks(ticks);
+        var end = invalidStart ? ValidStart.AddMinutes(30) : ValidStart.AddMinutes(30).AddTicks(ticks);
 
         var exception = Assert.Throws<BookingValidationException>(
             () => CreateValidator().Validate(Request(start, end)));
@@ -118,16 +119,16 @@ public sealed class BookingValidatorTests
         Assert.Equal("endUtc must be later than startUtc.", exception.Message);
     }
 
-    // Exactly 15 minutes is valid; an off-grid shorter range must still fail grid validation first.
+    // Exactly 15 minutes is valid; any positive range shorter than 15 minutes returns the minimum-duration message.
     [Fact]
-    public void Validate_enforces_exact_minimum_and_grid_precedence_for_a_shorter_range()
+    public void Validate_enforces_exact_and_below_minimum_duration()
     {
         var exactMinimum = Request(ValidStart, ValidStart.AddMinutes(15));
         var shorter = Request(ValidStart, ValidStart.AddMinutes(10));
 
         Assert.Null(Record.Exception(() => CreateValidator().Validate(exactMinimum)));
         var exception = Assert.Throws<BookingValidationException>(() => CreateValidator().Validate(shorter));
-        Assert.Equal(GridMessage, exception.Message);
+        Assert.Equal("A booking must be at least 15 minutes.", exception.Message);
     }
 
     // Exactly fourteen days is valid, while fifteen minutes more receives the required guidance.
@@ -193,15 +194,20 @@ public sealed class BookingValidatorTests
             "roomId must be a non-empty GUID.",
             Assert.Throws<BookingValidationException>(() => CreateValidator().Validate(bothIdsEmpty)).Message);
 
-        var offGridAndReversed = Request(ValidStart.AddMinutes(1), ValidStart);
-        Assert.Equal(
-            GridMessage,
-            Assert.Throws<BookingValidationException>(() => CreateValidator().Validate(offGridAndReversed)).Message);
-
-        var reversedAndOverMaximum = Request(ValidStart.AddDays(15), ValidStart);
+        var reversedAndOffGrid = Request(ValidStart.AddMinutes(1), ValidStart);
         Assert.Equal(
             "endUtc must be later than startUtc.",
-            Assert.Throws<BookingValidationException>(() => CreateValidator().Validate(reversedAndOverMaximum)).Message);
+            Assert.Throws<BookingValidationException>(() => CreateValidator().Validate(reversedAndOffGrid)).Message);
+
+        var shortAndOffGrid = Request(ValidStart, ValidStart.AddMinutes(10));
+        Assert.Equal(
+            "A booking must be at least 15 minutes.",
+            Assert.Throws<BookingValidationException>(() => CreateValidator().Validate(shortAndOffGrid)).Message);
+
+        var offGridAndOverMaximum = Request(ValidStart.AddMinutes(7), ValidStart.AddDays(15));
+        Assert.Equal(
+            GridMessage,
+            Assert.Throws<BookingValidationException>(() => CreateValidator().Validate(offGridAndOverMaximum)).Message);
 
         var overMaximumAndPast = Request(Now.AddDays(-15), Now.AddMinutes(15));
         Assert.Equal(
@@ -224,8 +230,4 @@ public sealed class BookingValidatorTests
         StartUtc = start ?? ValidStart,
         EndUtc = end ?? ValidStart.AddMinutes(15)
     };
-
-    // Build an unambiguous UTC timestamp for validation data.
-    private static DateTimeOffset Utc(int year, int month, int day, int hour, int minute) =>
-        new(year, month, day, hour, minute, 0, TimeSpan.Zero);
 }

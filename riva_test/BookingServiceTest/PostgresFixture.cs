@@ -1,3 +1,6 @@
+// File: PostgresFixture.cs
+// Shared xUnit fixture managing an ephemeral Testcontainers PostgreSQL instance or isolated override schema.
+
 using Dapper;
 using Npgsql;
 using RivaBookingService.Repositories;
@@ -19,6 +22,10 @@ public sealed class PostgresFixture : IAsyncLifetime
     public NpgsqlDataSource DataSource => _dataSource
         ?? throw new InvalidOperationException("The PostgreSQL fixture has not been initialized.");
 
+    /// <summary>
+    /// Starts Testcontainers PostgreSQL (or prepares a unique schema on TEST_DB_CONNECTION_STRING) and initializes the schema.
+    /// </summary>
+    /// <returns>A task representing asynchronous fixture setup.</returns>
     public async Task InitializeAsync()
     {
         try
@@ -81,6 +88,10 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Drops any fixture-owned override schema, disposes NpgsqlDataSource, and stops the ephemeral container.
+    /// </summary>
+    /// <returns>A task representing asynchronous fixture teardown.</returns>
     public async Task DisposeAsync()
     {
         var cleanupFailures = new List<Exception>();
@@ -132,12 +143,11 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Quotes a PostgreSQL identifier safely for DDL statements.
+    /// </summary>
+    /// <param name="identifier">Raw PostgreSQL schema or object name.</param>
+    /// <returns>Double-quoted identifier with internal quotes escaped.</returns>
     private static string QuoteIdentifier(string identifier) =>
         $"\"{identifier.Replace("\"", "\"\"")}\"";
-}
-
-[CollectionDefinition(PostgresCollection.Name, DisableParallelization = true)]
-public sealed class PostgresCollection : ICollectionFixture<PostgresFixture>
-{
-    public const string Name = "PostgreSQL integration";
 }

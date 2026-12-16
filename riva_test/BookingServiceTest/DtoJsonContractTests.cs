@@ -5,12 +5,13 @@ using RivaBookingService.Infrastructure;
 using RivaBookingService.Models;
 using RivaBookingService.Models.Dtos;
 using Xunit;
+using static BookingServiceTest.TestTimestamps;
 
 namespace BookingServiceTest;
 
 public sealed class DtoJsonContractTests
 {
-    private static readonly JsonSerializerOptions Options = CreateOptions();
+    private static readonly JsonSerializerOptions Options = ApiJsonSerializerOptions.Create();
 
     // A populated booking response must use the finalized camelCase names and value formats.
     [Fact]
@@ -131,18 +132,5 @@ public sealed class DtoJsonContractTests
         Assert.Equal(
             expectedNames.Order(),
             json.RootElement.EnumerateObject().Select(property => property.Name).Order());
-    }
-
-    // Build a UTC timestamp without relying on local time.
-    private static DateTimeOffset Utc(int year, int month, int day, int hour, int minute) =>
-        new(year, month, day, hour, minute, 0, TimeSpan.Zero);
-
-    // Mirror the required ASP.NET web naming, enum, and strict timestamp policies.
-    private static JsonSerializerOptions CreateOptions()
-    {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        options.Converters.Add(new UtcZDateTimeOffsetConverter());
-        options.Converters.Add(new JsonStringEnumConverter());
-        return options;
     }
 }

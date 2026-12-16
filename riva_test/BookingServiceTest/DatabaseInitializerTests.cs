@@ -1,3 +1,7 @@
+// File: DatabaseInitializerTests.cs
+// Integration tests verifying idempotent startup schema creation and deterministic room/user seeding.
+
+using BookingServiceTest.Snapshots;
 using Dapper;
 using RivaBookingService.Repositories;
 using Xunit;
@@ -37,11 +41,19 @@ public sealed class DatabaseInitializerTests
 
     private readonly PostgresFixture _fixture;
 
+    /// <summary>
+    /// Creates the initializer test class bound to the shared PostgreSQL fixture.
+    /// </summary>
+    /// <param name="fixture">Shared PostgreSQL test fixture.</param>
     public DatabaseInitializerTests(PostgresFixture fixture)
     {
         _fixture = fixture;
     }
 
+    /// <summary>
+    /// Verifies calling DatabaseInitializer.InitializeAsync twice is non-destructive and preserves exact seed rows.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
     [Fact]
     public async Task InitializeAsync_twice_is_non_destructive_and_preserves_exact_seed_data()
     {
@@ -66,6 +78,10 @@ public sealed class DatabaseInitializerTests
         Assert.Equal(ExpectedUsers, second.Users);
     }
 
+    /// <summary>
+    /// Queries ordered room and user rows from PostgreSQL to compare before and after repeated initialization.
+    /// </summary>
+    /// <returns>Snapshot containing all rooms and users currently stored in PostgreSQL.</returns>
     private async Task<SeedSnapshot> SnapshotSeedDataAsync()
     {
         await using var connection = await _fixture.DataSource.OpenConnectionAsync();
@@ -86,10 +102,4 @@ public sealed class DatabaseInitializerTests
 
         return new SeedSnapshot(rooms, users);
     }
-
-    private sealed record SeedSnapshot(RoomSnapshot[] Rooms, UserSnapshot[] Users);
-
-    private sealed record RoomSnapshot(Guid RoomId, string RoomName);
-
-    private sealed record UserSnapshot(Guid UserId, string Name, bool Active);
 }

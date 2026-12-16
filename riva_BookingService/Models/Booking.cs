@@ -1,4 +1,4 @@
-// Represents a parent reservation spanning one continuous UTC time range.
+// Represents a parent booking spanning one continuous UTC time range.
 namespace RivaBookingService.Models;
 
 public sealed class Booking

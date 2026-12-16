@@ -1,3 +1,6 @@
+// File: DatabaseInitializer.cs
+// Runs idempotent PostgreSQL DDL (extension, tables, inline constraints) and deterministic room/user seeding.
+
 using Dapper;
 using Npgsql;
 
@@ -74,6 +77,11 @@ public sealed class DatabaseInitializer(NpgsqlDataSource dataSource) : IDatabase
         new(Guid.Parse("20000000-0000-0000-0000-000000000015"), "Olivia")
     ];
 
+    /// <summary>
+    /// Opens a PostgreSQL transaction to create the schema and seed deterministic rooms and users idempotently.
+    /// </summary>
+    /// <param name="cancellationToken">Token used to cancel database operations.</param>
+    /// <returns>A task representing the asynchronous initialization operation.</returns>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -116,8 +124,4 @@ public sealed class DatabaseInitializer(NpgsqlDataSource dataSource) : IDatabase
 
         await transaction.CommitAsync(cancellationToken);
     }
-
-    private sealed record RoomSeed(Guid RoomId, string RoomName);
-
-    private sealed record UserSeed(Guid UserId, string Name);
 }

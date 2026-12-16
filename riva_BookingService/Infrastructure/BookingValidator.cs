@@ -1,4 +1,6 @@
-// Validates booking IDs, UTC timestamps, grid alignment, duration, and future start in a fixed order.
+// File: BookingValidator.cs
+// Validates booking IDs, UTC offsets, ordering, duration bounds, quarter-hour alignment, and future start.
+
 using RivaBookingService.Exceptions;
 using RivaBookingService.Models.Dtos;
 
@@ -13,13 +15,19 @@ public sealed class BookingValidator : IBookingValidator
     private static readonly TimeSpan MaximumDuration = TimeSpan.FromDays(14);
     private readonly TimeProvider _timeProvider;
 
-    // Creates a validator that obtains the current UTC instant exclusively from the supplied time provider.
+    /// <summary>
+    /// Creates a validator that reads the current UTC clock exclusively from the supplied time provider.
+    /// </summary>
+    /// <param name="timeProvider">Clock abstraction used to enforce future-only booking starts.</param>
     public BookingValidator(TimeProvider timeProvider)
     {
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
-    // Validates one request in rule order, returning normally when valid or throwing on the first violation.
+    /// <summary>
+    /// Validates one booking creation request in deterministic order, throwing BookingValidationException on violation.
+    /// </summary>
+    /// <param name="request">Booking creation request DTO to validate.</param>
     public void Validate(CreateBookingRequest request)
     {
         if (request is null)
@@ -42,11 +50,6 @@ public sealed class BookingValidator : IBookingValidator
             throw new BookingValidationException("startUtc and endUtc must be UTC timestamps.");
         }
 
-        if (!IsOnQuarterHourGrid(request.StartUtc) || !IsOnQuarterHourGrid(request.EndUtc))
-        {
-            throw new BookingValidationException(GridMessage);
-        }
-
         if (request.EndUtc <= request.StartUtc)
         {
             throw new BookingValidationException("endUtc must be later than startUtc.");
@@ -56,6 +59,11 @@ public sealed class BookingValidator : IBookingValidator
         if (duration < MinimumDuration)
         {
             throw new BookingValidationException("A booking must be at least 15 minutes.");
+        }
+
+        if (!IsOnQuarterHourGrid(request.StartUtc) || !IsOnQuarterHourGrid(request.EndUtc))
+        {
+            throw new BookingValidationException(GridMessage);
         }
 
         if (duration > MaximumDuration)
@@ -72,7 +80,11 @@ public sealed class BookingValidator : IBookingValidator
         }
     }
 
-    // Checks whether a timestamp has a quarter-hour minute and no seconds or subsecond ticks.
+    /// <summary>
+    /// Determines whether a UTC timestamp falls on a 15-minute boundary with zero seconds and fractional ticks.
+    /// </summary>
+    /// <param name="value">Timestamp to check.</param>
+    /// <returns>True when minutes are divisible by 15 and sub-minute ticks are zero; otherwise false.</returns>
     private static bool IsOnQuarterHourGrid(DateTimeOffset value) =>
         value.Minute % 15 == 0 && value.Ticks % TimeSpan.TicksPerMinute == 0;
 }

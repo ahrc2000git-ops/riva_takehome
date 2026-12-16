@@ -19,7 +19,13 @@ public sealed class UtcZDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
         "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"
     ];
 
-    // Reads a complete JSON string token, accepting only a valid uppercase trailing-Z UTC timestamp.
+    /// <summary>
+    /// Reads a JSON string token and parses only complete ISO-8601 UTC timestamps ending in uppercase 'Z'.
+    /// </summary>
+    /// <param name="reader">UTF-8 JSON reader positioned at the timestamp token.</param>
+    /// <param name="typeToConvert">Target CLR type (DateTimeOffset).</param>
+    /// <param name="options">Active JSON serializer options.</param>
+    /// <returns>The parsed UTC DateTimeOffset with zero offset.</returns>
     public override DateTimeOffset Read(
         ref Utf8JsonReader reader,
         Type typeToConvert,
@@ -49,7 +55,12 @@ public sealed class UtcZDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
         return timestamp;
     }
 
-    // Writes the timestamp's UTC instant with seconds and only significant fractional ticks, followed by Z.
+    /// <summary>
+    /// Writes a DateTimeOffset normalized to UTC with trailing 'Z' and only significant fractional ticks.
+    /// </summary>
+    /// <param name="writer">UTF-8 JSON writer receiving the formatted string value.</param>
+    /// <param name="value">Timestamp value to serialize.</param>
+    /// <param name="options">Active JSON serializer options.</param>
     public override void Write(
         Utf8JsonWriter writer,
         DateTimeOffset value,

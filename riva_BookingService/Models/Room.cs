@@ -1,4 +1,4 @@
-// Represents a physical meeting room that can be reserved.
+// Represents a physical meeting room that can be booked.
 namespace RivaBookingService.Models;
 
 public sealed class Room

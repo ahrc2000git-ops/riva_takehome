@@ -6,6 +6,7 @@ using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using Xunit;
+using static BookingServiceTest.TestTimestamps;
 
 namespace BookingServiceTest;
 
@@ -16,7 +17,7 @@ public sealed class GlobalExceptionHandlerTests
     public async Task Validation_exception_maps_to_400_problem_details()
     {
         var context = CreateHttpContext("/v1/bookings");
-        var handler = new GlobalExceptionHandler();
+        var handler = CreateHandler(context);
         var exception = new BookingValidationException("roomId must be a non-empty GUID.");
 
         var handled = await handler.TryHandleAsync(context, exception, CancellationToken.None);
@@ -34,7 +35,7 @@ public sealed class GlobalExceptionHandlerTests
     public async Task Not_found_exception_maps_to_404_problem_details()
     {
         var context = CreateHttpContext("/v1/rooms/unknown");
-        var handler = new GlobalExceptionHandler();
+        var handler = CreateHandler(context);
         var exception = new EntityNotFoundException("The requested room was not found.");
 
         var handled = await handler.TryHandleAsync(context, exception, CancellationToken.None);
@@ -52,7 +53,7 @@ public sealed class GlobalExceptionHandlerTests
     public async Task Conflict_exception_maps_to_409_with_ordered_identity_free_windows()
     {
         var context = CreateHttpContext("/v1/bookings");
-        var handler = new GlobalExceptionHandler();
+        var handler = CreateHandler(context);
         ConflictWindowDto[] windows =
         [
             new()
@@ -105,7 +106,7 @@ public sealed class GlobalExceptionHandlerTests
             "Conflict",
             [new ConflictWindowDto { StartUtc = Utc(2026, 12, 17, 10, 0), EndUtc = Utc(2026, 12, 17, 10, 15) }]);
 
-        Assert.True(await new GlobalExceptionHandler().TryHandleAsync(context, exception, CancellationToken.None));
+        Assert.True(await CreateHandler(context).TryHandleAsync(context, exception, CancellationToken.None));
         AssertContentType(context);
 
         using var problem = await ReadProblemAsync(context);
@@ -119,7 +120,7 @@ public sealed class GlobalExceptionHandlerTests
     {
         var context = CreateHttpContext("/unrelated");
 
-        var handled = await new GlobalExceptionHandler().TryHandleAsync(
+        var handled = await CreateHandler(context).TryHandleAsync(
             context,
             new InvalidOperationException("An internal failure."),
             CancellationToken.None);
@@ -154,17 +155,25 @@ public sealed class GlobalExceptionHandlerTests
             property => property.Name.Contains("User", StringComparison.OrdinalIgnoreCase));
     }
 
-    // Create a direct HTTP context with a seekable response body and minimal framework services.
+    // Create a direct HTTP context with real ASP.NET Core ProblemDetails and API JSON services.
     private static DefaultHttpContext CreateHttpContext(string path)
     {
+        var services = new ServiceCollection();
+        services.AddProblemDetails();
+        services.ConfigureHttpJsonOptions(options => ApiJsonSerializerOptions.Configure(options.SerializerOptions));
+
         var context = new DefaultHttpContext
         {
-            RequestServices = new ServiceCollection().AddOptions().BuildServiceProvider()
+            RequestServices = services.BuildServiceProvider()
         };
         context.Request.Path = path;
         context.Response.Body = new MemoryStream();
         return context;
     }
+
+    // Create the handler wired with the context's real IProblemDetailsService.
+    private static GlobalExceptionHandler CreateHandler(HttpContext context) =>
+        new(context.RequestServices.GetRequiredService<IProblemDetailsService>());
 
     // Read and parse a handler response after restoring the stream position.
     private static async Task<JsonDocument> ReadProblemAsync(HttpContext context) =>
@@ -178,7 +187,7 @@ public sealed class GlobalExceptionHandlerTests
         return await reader.ReadToEndAsync();
     }
 
-    // Assert the standard ProblemDetails fields and problem media type.
+    // Assert the standard RFC 7807 ProblemDetails fields including framework default type URI.
     private static void AssertProblem(
         JsonElement root,
         int status,
@@ -186,6 +195,7 @@ public sealed class GlobalExceptionHandlerTests
         string detail,
         string instance)
     {
+        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("type").GetString()));
         Assert.Equal(status, root.GetProperty("status").GetInt32());
         Assert.Equal(title, root.GetProperty("title").GetString());
         Assert.Equal(detail, root.GetProperty("detail").GetString());
@@ -197,8 +207,4 @@ public sealed class GlobalExceptionHandlerTests
     {
         Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.OrdinalIgnoreCase);
     }
-
-    // Build an unambiguous UTC conflict timestamp.
-    private static DateTimeOffset Utc(int year, int month, int day, int hour, int minute) =>
-        new(year, month, day, hour, minute, 0, TimeSpan.Zero);
 }

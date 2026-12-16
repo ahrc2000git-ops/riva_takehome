@@ -2,6 +2,7 @@
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models;
 using Xunit;
+using static BookingServiceTest.TestTimestamps;
 
 namespace BookingServiceTest;
 
@@ -149,8 +150,4 @@ public sealed class BookingSlotSplitterTests
             }
         }
     }
-
-    // Build an unambiguous UTC timestamp for splitter data.
-    private static DateTimeOffset Utc(int year, int month, int day, int hour, int minute) =>
-        new(year, month, day, hour, minute, 0, TimeSpan.Zero);
 }

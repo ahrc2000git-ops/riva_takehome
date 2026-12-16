@@ -1,19 +1,32 @@
-// Translates only known domain exceptions into sanitized RFC 7807 ProblemDetails responses.
-using System.Text.Json;
-using System.Text.Json.Serialization;
+// File: GlobalExceptionHandler.cs
+// Translates known domain exceptions into RFC 7807 ProblemDetails responses via IProblemDetailsService.
+
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using RivaBookingService.Exceptions;
-using RivaBookingService.Models.Dtos;
 
 namespace RivaBookingService.Infrastructure;
 
 public sealed class GlobalExceptionHandler : IExceptionHandler
 {
-    private const string ProblemContentType = "application/problem+json";
-    private static readonly JsonSerializerOptions ProblemJsonOptions = CreateJsonOptions();
+    private readonly IProblemDetailsService _problemDetailsService;
 
-    // Writes 400, 404, or 409 ProblemDetails for domain exceptions and leaves all other exceptions unhandled.
+    /// <summary>
+    /// Creates a global exception handler backed by ASP.NET Core's RFC 7807 IProblemDetailsService pipeline.
+    /// </summary>
+    /// <param name="problemDetailsService">Framework ProblemDetails writer configured via AddProblemDetails.</param>
+    public GlobalExceptionHandler(IProblemDetailsService problemDetailsService)
+    {
+        _problemDetailsService = problemDetailsService ?? throw new ArgumentNullException(nameof(problemDetailsService));
+    }
+
+    /// <summary>
+    /// Handles 400, 404, and 409 domain exceptions as sanitized RFC 7807 ProblemDetails; leaves unrelated exceptions unhandled.
+    /// </summary>
+    /// <param name="httpContext">Active HTTP context for the failed request.</param>
+    /// <param name="exception">Unhandled exception raised during request execution.</param>
+    /// <param name="cancellationToken">Token used to cancel writing the response.</param>
+    /// <returns>True when a domain exception was written as ProblemDetails; false for unrelated exceptions.</returns>
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
@@ -47,21 +60,11 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         }
 
         httpContext.Response.StatusCode = statusCode;
-        await httpContext.Response.WriteAsJsonAsync(
-            problem,
-            ProblemJsonOptions,
-            ProblemContentType,
-            cancellationToken);
-
-        return true;
-    }
-
-    // Creates deterministic camelCase problem JSON with string enums and strict trailing-Z UTC timestamps.
-    private static JsonSerializerOptions CreateJsonOptions()
-    {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        options.Converters.Add(new UtcZDateTimeOffsetConverter());
-        options.Converters.Add(new JsonStringEnumConverter());
-        return options;
+        return await _problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            Exception = exception,
+            ProblemDetails = problem
+        });
     }
 }

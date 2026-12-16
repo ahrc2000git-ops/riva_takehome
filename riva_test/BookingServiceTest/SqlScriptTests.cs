@@ -1,3 +1,6 @@
+// File: SqlScriptTests.cs
+// Discovers and executes standalone PostgreSQL constraint verification scripts in SqlTests/ against real PostgreSQL.
+
 using Dapper;
 using Xunit;
 
@@ -17,11 +20,19 @@ public sealed class SqlScriptTests
 
     private readonly PostgresFixture _fixture;
 
+    /// <summary>
+    /// Creates the SQL script verification runner bound to the shared PostgreSQL fixture.
+    /// </summary>
+    /// <param name="fixture">Shared PostgreSQL test fixture.</param>
     public SqlScriptTests(PostgresFixture fixture)
     {
         _fixture = fixture;
     }
 
+    /// <summary>
+    /// Verifies every expected standalone SQL script is copied to output and passes cleanly against PostgreSQL.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
     [Fact]
     public async Task Every_expected_standalone_SQL_script_passes_against_real_PostgreSQL()
     {

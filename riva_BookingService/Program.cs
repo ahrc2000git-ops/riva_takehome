@@ -1,5 +1,4 @@
 // Configures the API's persistence, strict JSON contracts, domain services, error pipeline, and Swagger.
-using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
 using Npgsql;
 using RivaBookingService.Infrastructure;
@@ -16,11 +15,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
 }
 
 builder.Services.AddControllers()
-    .AddJsonOptions(options =>
-    {
-        options.JsonSerializerOptions.Converters.Add(new UtcZDateTimeOffsetConverter());
-        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
-    });
+    .AddJsonOptions(options => ApiJsonSerializerOptions.Configure(options.JsonSerializerOptions));
+builder.Services.ConfigureHttpJsonOptions(options => ApiJsonSerializerOptions.Configure(options.SerializerOptions));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {

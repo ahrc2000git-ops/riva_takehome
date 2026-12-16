@@ -1,11 +1,20 @@
+// File: BookingSlotSplitter.cs
 // Splits validated half-open UTC booking ranges into nonempty per-calendar-day occupancy slots.
+
 using RivaBookingService.Models;
 
 namespace RivaBookingService.Infrastructure;
 
 public sealed class BookingSlotSplitter : IBookingSlotSplitter
 {
-    // Produces ordered, contiguous daily slots; direct non-UTC or non-positive ranges are programmer misuse.
+    /// <summary>
+    /// Produces ascending, contiguous single-UTC-day BookingSlots covering [startUtc, endUtc).
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier.</param>
+    /// <param name="roomId">Booked room identifier.</param>
+    /// <param name="startUtc">Inclusive UTC start instant.</param>
+    /// <param name="endUtc">Exclusive UTC end instant (must be later than startUtc).</param>
+    /// <returns>Read-only list of daily BookingSlots reconstructing [startUtc, endUtc).</returns>
     public IReadOnlyList<BookingSlot> Split(
         Guid bookingId,
         Guid roomId,
@@ -23,22 +32,14 @@ public sealed class BookingSlotSplitter : IBookingSlotSplitter
         }
 
         var slots = new List<BookingSlot>();
-        var generatedIds = new HashSet<Guid>();
         var cursor = startUtc;
 
         while (cursor < endUtc)
         {
             var sliceEnd = GetSliceEnd(cursor, endUtc);
-            Guid slotId;
-            do
-            {
-                slotId = Guid.NewGuid();
-            }
-            while (!generatedIds.Add(slotId));
-
             slots.Add(new BookingSlot
             {
-                BookingSlotId = slotId,
+                BookingSlotId = Guid.NewGuid(),
                 BookingId = bookingId,
                 RoomId = roomId,
                 SlotDateUtc = DateOnly.FromDateTime(cursor.UtcDateTime),
@@ -53,7 +54,12 @@ public sealed class BookingSlotSplitter : IBookingSlotSplitter
         return slots;
     }
 
-    // Returns the earlier of the next UTC midnight and the booking's exclusive end.
+    /// <summary>
+    /// Computes the exclusive end of the current UTC calendar-day slice.
+    /// </summary>
+    /// <param name="cursor">Current UTC slice start instant.</param>
+    /// <param name="endUtc">Overall booking exclusive UTC end instant.</param>
+    /// <returns>The earlier of the next UTC midnight and endUtc.</returns>
     private static DateTimeOffset GetSliceEnd(DateTimeOffset cursor, DateTimeOffset endUtc)
     {
         if (cursor.UtcDateTime.Date == endUtc.UtcDateTime.Date)
