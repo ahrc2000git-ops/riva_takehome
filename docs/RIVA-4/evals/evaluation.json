@@ -1,0 +1,36 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "1. Creation, Retrieval, JSON, and Lifecycle Behavior \u2014 18/18",
+      "passed": true,
+      "evidence": "Independent raw HTTP verification returned 201 with the exact relative Location, locked camelCase parent/slot fields, trailing-Z timestamps, ISO dates, joined room/user display data, and Upcoming statuses. Following Location returned 200 with a response identical to POST and matching slot IDs. Adjacent same-room and identical cross-room windows succeeded. Shared BookingResponseMapper applies cancellation precedence and exact Upcoming/InProgress/Past boundaries independently to parents and slots using TimeProvider; lifecycle integration tests passed."
+    },
+    {
+      "criterion": "2. Validation, Reference Checks, and Error Fidelity \u2014 14/14",
+      "passed": true,
+      "evidence": "Independent requests verified 400 RFC 7807 responses for offset-less, -07:00, +00:00, off-grid, seconds/fractions, under/over duration, past start, zero-length, reversed, empty GUID, and malformed GUID inputs. Exact 15-minute and 14-day bookings succeeded. Required 'at least 15 minutes' and 'separate booking' wording was retained. Unknown room/user, committed inactive user, and unknown GET returned 404; empty/malformed GET IDs returned 400. BookingRepositoryForeignKeyTests exercises both missing-room and missing-user SQLSTATE 23503 paths, EntityNotFoundException translation, and zero-row rollback."
+    },
+    {
+      "criterion": "3. Atomic Persistence, Splitting, and Insert Discipline \u2014 18/18",
+      "passed": true,
+      "evidence": "Independent direct PostgreSQL queries confirmed one parent and three correct contiguous daily rows for the multi-day case, exactly one occupied-day row at midnight, and successful adjacent-tail creation. BookingRepository uses one explicit Dapper transaction, commits after all inserts, rolls back failures, and explicitly orders slots by SlotStartUtc then SlotEndUtc. The partial GiST exclusion remains only on active booking_slots; no application lock or parent constraint was introduced."
+    },
+    {
+      "criterion": "4. Conflict Accuracy, Rollback, and Privacy \u2014 24/24",
+      "passed": true,
+      "evidence": "Independent raw-body checks covered exact, partial-start, partial-end, contained, and wrapping overlaps. Every case returned 409 application/problem+json with the exact occupied slot range and unchanged scoped database counts. Separate first/middle/last-day attempts left exactly the original parent and slot only. A spanning request returned both occupied ranges in deterministic order. No raw conflict body contained the existing booker's GUID or name, and conflict items contained only startUtc/endUtc. Conflict SQL runs after rollback on a fresh connection, filters active slots by room and half-open predicates, and selects no user identity."
+    },
+    {
+      "criterion": "5. Architecture, Maintainability, Swagger, and Scope \u2014 14/14",
+      "passed": true,
+      "evidence": "Source inspection confirmed a thin BookingsController, scoped interface-backed service/repository registrations, singleton data source and clock, and reuse of validator, splitter, room lookup, and active-user lookup. SQL is explicit, snake_case, and parameterized; POST and GET share joined reads and mapping. Contextual logging/rethrow conventions, targeted SQLSTATE translation, one-class-per-file structure, and file/method documentation are present. Independent Swagger retrieval exposed both routes and 201/200 plus 400/404/409 contracts. No out-of-scope endpoints or schema redesign were added."
+    },
+    {
+      "criterion": "6. Build Health and Substantive End-to-End Verification \u2014 12/12; all critical gates",
+      "passed": true,
+      "evidence": "Independent dotnet build RivaBooking.sln succeeded with 0 warnings and 0 errors. Independent dotnet test RivaBooking.sln --nologo --no-build passed 150/150 with 0 failed and 0 skipped against real PostgreSQL. The additional independent live-HTTP/direct-SQL holdout completed 153 assertions covering creation, Location dereferencing, contracts, SQL splitting, adjacency, every overlap shape, all rollback positions, multiple conflicts and privacy, validation/reference failures, and Swagger. Total independent rubric result: 100/100."
+    }
+  ]
+}

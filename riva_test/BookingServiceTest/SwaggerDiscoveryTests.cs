@@ -4,6 +4,7 @@
 using System.Net;
 using System.Text.Json;
 using Xunit;
+using static BookingServiceTest.OpenApiTestAssertions;
 
 namespace BookingServiceTest;
 
@@ -42,8 +43,7 @@ public sealed class SwaggerDiscoveryTests : IDisposable
         AssertRoomQueryParameter(parameters, "page");
         AssertRoomQueryParameter(parameters, "pageSize");
 
-        var responseSchema = GetJsonResponseSchema(roomsGet, "200");
-        var pageSchema = ResolveSchema(root, responseSchema);
+        var pageSchema = GetResponseSchema(root, roomsGet, "200");
         AssertSchemaProperties(pageSchema, "items", "page", "pageSize", "totalCount", "totalPages");
         Assert.Equal("array", pageSchema.GetProperty("properties").GetProperty("items").GetProperty("type").GetString());
     }
@@ -52,20 +52,6 @@ public sealed class SwaggerDiscoveryTests : IDisposable
     /// Disposes this test class's client without disposing the shared API factory.
     /// </summary>
     public void Dispose() => _client.Dispose();
-
-    /// <summary>
-    /// Extracts the application/json OpenAPI schema for a specific HTTP status code on an operation.
-    /// </summary>
-    /// <param name="operation">OpenAPI operation element (e.g., GET /v1/rooms).</param>
-    /// <param name="statusCode">HTTP status code key such as "200".</param>
-    /// <returns>The raw OpenAPI schema element (inline or $ref).</returns>
-    private static JsonElement GetJsonResponseSchema(JsonElement operation, string statusCode) =>
-        operation
-            .GetProperty("responses")
-            .GetProperty(statusCode)
-            .GetProperty("content")
-            .GetProperty("application/json")
-            .GetProperty("schema");
 
     /// <summary>
     /// Finds a named room query parameter and asserts its OpenAPI location and integer schema.
@@ -77,45 +63,5 @@ public sealed class SwaggerDiscoveryTests : IDisposable
         var parameter = Assert.Single(parameters, item => item.GetProperty("name").GetString() == name);
         Assert.Equal("query", parameter.GetProperty("in").GetString());
         Assert.Equal("integer", parameter.GetProperty("schema").GetProperty("type").GetString());
-    }
-
-    /// <summary>
-    /// Resolves a local OpenAPI schema reference or returns an inline schema unchanged.
-    /// </summary>
-    /// <param name="root">Swagger document root.</param>
-    /// <param name="schema">Possibly referenced schema.</param>
-    /// <returns>The concrete schema object.</returns>
-    private static JsonElement ResolveSchema(JsonElement root, JsonElement schema)
-    {
-        if (!schema.TryGetProperty("$ref", out var reference))
-        {
-            return schema;
-        }
-
-        var referencePath = reference.GetString();
-        Assert.NotNull(referencePath);
-        Assert.StartsWith("#/", referencePath, StringComparison.Ordinal);
-
-        var current = root;
-        foreach (var segment in referencePath[2..].Split('/'))
-        {
-            current = current.GetProperty(segment.Replace("~1", "/").Replace("~0", "~"));
-        }
-
-        return current;
-    }
-
-    /// <summary>
-    /// Asserts that an OpenAPI object schema contains each required paginated-envelope property.
-    /// </summary>
-    /// <param name="schema">Resolved paginated response schema.</param>
-    /// <param name="propertyNames">Required contract property names.</param>
-    private static void AssertSchemaProperties(JsonElement schema, params string[] propertyNames)
-    {
-        var properties = schema.GetProperty("properties");
-        foreach (var propertyName in propertyNames)
-        {
-            Assert.True(properties.TryGetProperty(propertyName, out _), $"Swagger schema is missing '{propertyName}'.");
-        }
     }
 }

@@ -26,7 +26,7 @@
    cd /Users/ali/ali-Agents/Agent_learning
    .venv/bin/python run_harness.py https://app.clickup.com/t/1k5uf05r26z --workspace /Users/ali/code_assign/riva_takehome
    ```
-3. After each Evaluator-approved run, archive the run's `eval-rubric.md` and `evaluation.json` into `docs/<TICKET>/evals/` (e.g. `docs/RIVA-1/evals/`), inspect `git diff --cached`, commit the staged changes, and run the next ticket URL in sequence.
+3. After each Evaluator-approved run, archive the run's locked `spec.md` into `docs/<TICKET>/spec.md` and `eval-rubric.md` + `evaluation.json` into `docs/<TICKET>/evals/` (e.g. `docs/RIVA-1/`), inspect `git diff --cached`, commit the staged changes, and run the next ticket URL in sequence.
 
 ---
 

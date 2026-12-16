@@ -57,23 +57,65 @@ internal static class ApiResponseAssertions
     }
 
     /// <summary>
-    /// Asserts the required domain-validation ProblemDetails response, including a caller-facing detail and path-only instance.
+    /// Asserts an RFC 7807 ProblemDetails response's status, media type, and five standard fields, returning the parsed document and raw body.
     /// </summary>
-    /// <param name="response">HTTP response returned for invalid pagination input.</param>
+    /// <param name="response">HTTP error response to validate.</param>
+    /// <param name="expectedStatus">Required HTTP status code.</param>
+    /// <param name="expectedTitle">Required RFC 7807 title.</param>
+    /// <param name="expectedInstance">Required path-only request instance.</param>
+    /// <returns>The parsed JSON document (caller must dispose) and raw response body string.</returns>
+    internal static async Task<(JsonDocument Document, string RawBody)> ReadProblemAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expectedStatus,
+        string expectedTitle,
+        string expectedInstance)
+    {
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+
+        var body = await response.Content.ReadAsStringAsync();
+        var document = JsonDocument.Parse(body);
+        try
+        {
+            var root = document.RootElement;
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("type").GetString()));
+            Assert.Equal(expectedTitle, root.GetProperty("title").GetString());
+            Assert.Equal((int)expectedStatus, root.GetProperty("status").GetInt32());
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("detail").GetString()));
+            Assert.Equal(expectedInstance, root.GetProperty("instance").GetString());
+            return (document, body);
+        }
+        catch
+        {
+            document.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Asserts the required 400 ProblemDetails response, including a caller-facing detail and path-only instance.
+    /// </summary>
+    /// <param name="response">HTTP response returned for invalid input.</param>
     /// <param name="expectedInstance">Expected request path without its query string.</param>
     /// <returns>A task representing the asynchronous assertion.</returns>
     internal static async Task AssertBadRequestProblemAsync(HttpResponseMessage response, string expectedInstance)
     {
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var (document, _) = await ReadProblemAsync(
+            response, HttpStatusCode.BadRequest, "Bad Request", expectedInstance);
+        document.Dispose();
+    }
 
-        using var json = await ReadJsonAsync(response);
-        var root = json.RootElement;
-        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("type").GetString()));
-        Assert.Equal("Bad Request", root.GetProperty("title").GetString());
-        Assert.Equal(400, root.GetProperty("status").GetInt32());
-        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("detail").GetString()));
-        Assert.Equal(expectedInstance, root.GetProperty("instance").GetString());
+    /// <summary>
+    /// Asserts the standard 404 RFC 7807 ProblemDetails response, including a caller-facing detail and request-path instance.
+    /// </summary>
+    /// <param name="response">Not-found HTTP response to validate.</param>
+    /// <param name="expectedInstance">Expected request path without its query string.</param>
+    /// <returns>A task representing the asynchronous assertion.</returns>
+    internal static async Task AssertNotFoundProblemAsync(HttpResponseMessage response, string expectedInstance)
+    {
+        var (document, _) = await ReadProblemAsync(
+            response, HttpStatusCode.NotFound, "Not Found", expectedInstance);
+        document.Dispose();
     }
 
     /// <summary>

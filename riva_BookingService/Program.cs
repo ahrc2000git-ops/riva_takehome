@@ -6,6 +6,8 @@ using RivaBookingService.Infrastructure;
 using RivaBookingService.Repositories;
 using RivaBookingService.Services;
 
+DateOnlyTypeHandler.EnsureRegistered();
+
 var builder = WebApplication.CreateBuilder(args);
 
 var connectionString = builder.Configuration.GetConnectionString("BookingDatabase");
@@ -39,8 +41,10 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IDatabaseInitializer, DatabaseInitializer>();
 builder.Services.AddScoped<IRoomRepository, RoomRepository>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IBookingRepository, BookingRepository>();
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddScoped<IBookingValidator, BookingValidator>();
 builder.Services.AddScoped<IBookingSlotSplitter, BookingSlotSplitter>();
 builder.Services.AddProblemDetails(ApiBehaviorConfiguration.ConfigureProblemDetails);
