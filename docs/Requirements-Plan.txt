@@ -1,0 +1,226 @@
+Based on the requirements given I have to create a booking service. I am planning on splitting service into 3 section 
+
+Dec 13 
+### front end 
+The front end of the service needs to be implemented in Angular. I am planning on keeping the code in the folder '/Users/ali/code_assign/riva_takehome/riva_client'
+we will fill this section out after the back end is completed 
+
+
+
+## Backend Service 
+This is the backend service. The service will be a web api written in .net 10. The Service will have a clean architecture 
+controller folder, model folder, Infrastructure, Repository folder. 
+the stack will be .net 10. It should use DI to inject the services. 
+- Controller folder will have the controllers defined, decorated with the route prefix `/v1`:
+  1. Create booking -> `POST /v1/bookings` -> returns `201 Created` (`400` invalid input, `404` room/user not found, `409` occupied time range)
+  2. List active/upcoming bookings for a room -> `GET /v1/rooms/{id}/bookings?date=YYYY-MM-DD` -> returns `200 OK` (if `date` is omitted, returns all active upcoming bookings for that room; `400` invalid date, `404` room not found)
+  3. List past bookings -> `GET /v1/bookings/past?roomId={id}&date=YYYY-MM-DD` -> returns `200 OK` (optional filters; powers the read-only older bookings screen)
+  4. List bookings for a user -> `GET /v1/users/{userId}/bookings` -> returns `200 OK` (lists all bookings a user has made across any room; `404` user not found)
+  5. List rooms -> `GET /v1/rooms` -> returns `200 OK`
+  6. List active users -> `GET /v1/users` -> returns `200 OK` (used by the UI to select a user)
+  7. Cancel booking -> `DELETE /v1/bookings/{id}` -> soft-cancels the booking and its child `BookingSlots`, returns `204 No Content` (`400` past booking, `404` not found, `409` already cancelled)
+
+The controller cannot have any business logic itself; its only purpose is to validate the input:
+ - if the input is not valid, return an appropriate error response (`ProblemDetails`)
+ - if the input is valid, call the appropriate method in the bookings service to take action
+
+Validation Architecture (Chosen):
+    - Input/DTO validation: ASP.NET Core `[ApiController]` automatic model validation (runs in MVC after model binding) for structural request/route checks, paired with global exception-handling middleware (`UseExceptionHandler` / `IExceptionHandler`) so validation and domain errors return consistent RFC 7807 `ProblemDetails` (`400`, `404`, `409`).
+    - Business-rule validation: Dedicated helper class (`BookingValidator`) used by `BookingService` so controllers stay thin and validation stays modular and testable.
+
+Validation rules:
+    userId: required valid non-empty GUID matching an active seeded user in the Users table (400 if empty/malformed, 404 if not found or inactive).
+    roomId: required valid non-empty GUID matching a seeded room in the Room table (400 if empty/malformed, 404 if not found).
+    Time ordering: endUtc > startUtc (reject equal/zero-length and reversed times → 400), backed by DB CHECK (bookingenddate > bookingstartdate) and CHECK (bookingto > bookingfrom).
+    UTC enforcement: bind timestamps as DateTimeOffset and require an explicit UTC offset (Z / +00:00); reject missing or non-UTC offsets with 400 (avoids .NET DateTime silent local-time conversion).
+    Calendar-day & multi-day rule: multi-day bookings are allowed and split into per-day BookingSlots, where each slot strictly stays within 1 UTC calendar day (00:00:00 to 23:59:59, stored as half-open [start, nextMidnight) UTC ranges).
+    Adjacent bookings: allowed (10:00–11:00 and 11:00–12:00).
+    Different rooms: same time allowed.
+    Re-cancelling an already-cancelled booking: returns 409 Conflict (cancelling a non-existent booking returns 404 Not Found).
+    Past bookings: bookings cannot be created in the past (startUtc >= nowUtc via TimeProvider → 400 if past), and bookings whose endUtc <= nowUtc cannot be cancelled (→ 400).
+
+- Model Folder will contain all the models that are going to be used to process the information throughout the service. In order to communicate with the frontend, we can create a DTO folder inside the model folder that will correspond to objects that are needed to transfer information between the frontend and the service 
+The high level models i am considering at the moment are
+
+Booking (parent reservation)
+    bookingid guid
+    roomid guid
+    bookedbyuserid guid
+    bookingstartdate datetime in utc
+    bookingenddate datetime in utc
+    createdate datetime in utc
+    canceldate datetime in utc (nullable)
+    bookingslots list of BookingSlot
+
+BookingSlot (one row per UTC calendar day, rolling up to Booking)
+    bookingslotid guid
+    bookingid guid
+    roomid guid
+    bookingdate date in utc
+    bookingfrom datetime in utc
+    bookingto datetime in utc
+    canceldate datetime in utc (nullable)
+
+Users
+    userId guid
+    name string (single first name)
+    active bool
+
+Room
+    RoomId
+    RoomName
+
+- Infrastructure folder will contain the bookings service. This service is the engine of the service and it will implement all the core functions:
+
+GetRooms()
+GetUsers()
+GetActiveBookingsForRoom(roomId, date?)
+GetPastBookings(roomId?, date?)
+GetBookingsForUser(userId)
+CreateBooking(roomId, bookFrom, bookTo, userId)
+BookingExistsForRoom(roomId)
+CheckOverlap(roomId, bookFrom, bookTo)
+CancelBooking(bookingId)
+
+- Repository folder will contain the methods that communicate with the db. It will have the table definitions and the SQL queries required to carry out the CRUD operations in the db. Any indexes and constraints that need to be applied are defined here. To handle concurrency and overlap, see the concurrency section.
+
+Bookings
+BookingSlots
+Users
+Room
+All the SQL scripts (creating tables, indexes, constraints, insert, and update scripts) will be saved in repository. The insert and update SQL can be added as classes in the repository. The cancellation of a booking will also be done via the update method.
+
+## Database 
+This will be a postgresql db that will be the db that we will write to. 
+The tables are 
+
+Bookings (parent reservation)
+    bookingid 
+    roomid 
+    bookedbyuser
+    bookingstartdate
+    bookingenddate
+    createdate
+    canceldate
+    -- CHECK (bookingenddate > bookingstartdate)
+    -- Note: GiST exclusion constraint intentionally lives only on BookingSlots (single source of truth for occupancy; avoids double GiST index overhead and keeps partial-day cancellation possible later)
+
+BookingSlots (child per-day rows — each row strictly within 1 UTC calendar day, rolls up to Bookings)
+    bookingslotid
+    bookingid (FK -> Bookings.bookingid)
+    roomid (FK -> Room.RoomId)
+    bookingdate (UTC calendar date)
+    bookingfrom (TIMESTAMPTZ, UTC)
+    bookingto (TIMESTAMPTZ, UTC)
+    canceldate (TIMESTAMPTZ, nullable)
+    -- CHECK (bookingto > bookingfrom)
+    -- EXCLUDE USING gist (roomid WITH =, tstzrange(bookingfrom, bookingto, '[)') WITH &&) WHERE (canceldate IS NULL)
+
+Users (plural to avoid PostgreSQL reserved keyword "user")
+    userid (UUID PK)
+    name (TEXT NOT NULL — single first name)
+    active (BOOLEAN NOT NULL DEFAULT TRUE)
+
+Room
+    RoomId
+    RoomName
+
+
+
+## Test
+This project will be further split into two projects 
+BookingserviceTests
+    We will practice TDD. First we will write the test cases to properly test the back end functionalities we would want to test (against a real PostgreSQL DB, using FakeTimeProvider for deterministic time rules). 
+test cases to be tested 
+  1. Time Range & Overlap Edge Cases                                                                                                                                                                              
+                                                                                                                                                                                                                  
+  • All 4 overlap shapes (all must return 409):                                                                                                                                                                   
+      • Exact match (10:00–11:00 vs 10:00–11:00)                                                                                                                                                                  
+      • Partial start/end overlap (09:30–10:30 or 10:30–11:30)                                                                                                                                                    
+      • Contained inside (10:15–10:45 inside 10:00–11:00)                                                                                                                                                         
+      • Wrapping around (09:00–12:00 covering an existing 10:00–11:00 — hand-written BETWEEN checks often miss this; Postgres tstzrange && catches all four)                                                      
+  • Adjacent / back-to-back bookings: 10:00–11:00 + 11:00–12:00 → must succeed ([) range).                                                                                                                        
+  • Zero-length booking (10:00–10:00): Must return 400. (Subtle Postgres gotcha: tstzrange('10:00','10:00','[)') is an empty range and overlaps nothing, so your CHECK (end_utc > start_utc) + API validation is  
+  essential.)                                                                                                                                                                                                     
+  • Reversed times (11:00–10:00): Must return 400.                                                                                                                                                                
+  ──────                                                                                                                                                                                                          
+  2. UTC & Single-Calendar-Day Edge Cases                                                                                                                                                                         
+                                                                                                                                                                                                                  
+  • The midnight boundary (23:00 → 00:00 next day): Under Option B half-open [start, end) UTC slots, 2026-12-14T23:00:00Z to 2026-12-15T00:00:00Z cleanly creates 1 BookingSlot for Dec 14 ([23:00Z, 00:00Z)) and does NOT create an empty zero-length slot on Dec 15.                                                                                                                
+  • Multi-day booking & broad overlap checks (Option B — split into per-day BookingSlots in one DB transaction):
+      • Valid multi-day booking (e.g., Dec 15 10:00Z → Dec 17 14:00Z): Succeeds (201), saves 1 parent Bookings row + 3 per-day BookingSlots rows (each strictly within 1 UTC calendar day).
+      • Querying any day in the span (start day, middle day, or end day) returns that day's active slot.
+      • Broad overlap rejection (even 1 hour or 1 minute conflict): If another booking already exists for 1 hour—or even 1 minute—on ANY day inside a requested multi-day booking (first day, middle day, or last day), the entire multi-day booking MUST be rejected with 409 Conflict citing the existing occupied time range (without exposing who booked it), and the DB transaction MUST roll back so 0 parent rows and 0 partial day slots are saved.
+      • Adjacent booking right at the end of a multi-day booking succeeds (201).
+      • Cancelling a multi-day booking soft-cancels the parent Bookings row and all child BookingSlots atomically, making all days available again.                                                                                                                                                
+  • Missing timezone or non-UTC offset ("2026-12-14T10:00:00" or "-07:00"):                                                                                                                                       
+      • Subtle .NET gotcha: Binding JSON to DateTime silently parses "-07:00" into the server's local timezone and parses offset-less strings as DateTimeKind.Unspecified! Bind to DateTimeOffset (or inspect raw 
+      input) and reject anything without an explicit UTC offset (Z / +00:00) with 400.                                                                                                                            
+  • Day-query boundary (?date=2026-12-14): Filter with start_utc >= '2026-12-14 00:00Z' AND start_utc < '2026-12-15 00:00Z' (exclusive upper bound), and reject invalid dates like 2026-02-30 with 400.           
+  ──────                                                                                                                                                                                                          
+  3. Concurrency Edge Cases                                                                                                                                                                                       
+                                                                                                                                                                                                                  
+  • Two simultaneous overlapping requests for the same room (including a multi-day request racing with a 1-hour / 1-minute or another multi-day request): Exactly one 201, one 409, and 1 active booking (with 0 orphaned/partial BookingSlots) in Postgres.                                                                                              
+  • Two simultaneous requests for different rooms at the same time: Both succeed (201, 201).                                                                                                                      
+  • Two simultaneous adjacent requests for the same room (10:00–11:00 and 11:00–12:00): Both succeed (201, 201).                                                                                                  
+  • Two simultaneous cancels on the same booking ID: First updates cancelled_at_utc; second sees 0 rows updated and returns cleanly (never a 500, never overwrites the original cancelled_at_utc).                
+  ──────                                                                                                                                                                                                          
+  4. Cancellation & Rebooking Edge Cases                                                                                                                                                                          
+                                                                                                                                                                                                                  
+  • Book → Cancel → Book same slot again: Must succeed (201).                                                                                                                                                     
+  • Book → Cancel → Book → Cancel → Book same slot (multiple cancelled rows): Works cleanly because WHERE (cancelled_at_utc IS NULL) ignores all cancelled rows—verify you don't accidentally have a UNIQUE index 
+  that blocks two cancelled rows for the same slot.                                                                                                                                                               
+  • Cancelling an already-cancelled booking: Return 409 Conflict.                                                                                                    
+  • Cancelling a non-existent booking ID: Return 404 Not Found.                                                                                                                                                   
+  ──────                                                                                                                                                                                                          
+  5. Validation & Entity Edge Cases                                                                                                                                                                               
+                                                                                                                                                                                                                  
+  • Non-existent roomId or userId (valid GUID not in rooms/users, or inactive user): Catch Postgres FK violation (23503) or check existence → return 404 Not Found (never an unhandled 500).
+  • Empty GUID (00000000-0000-0000-0000-000000000000) or malformed ID: Return 400 Bad Request.
+  ──────
+  6. Past vs. Future Rules & Startup Idempotency (using FakeTimeProvider)
+
+  • Creating a booking with startUtc in the past: Return 400 Bad Request.
+  • Cancelling a booking whose endUtc is in the past: Return 400 Bad Request.
+  • Past bookings are excluded from GET /v1/rooms/{id}/bookings (active/upcoming) and returned by GET /v1/bookings/past.
+  • Startup DatabaseInitializer runs twice idempotently with no errors and no duplicate seeded rooms/users.
+
+
+BookingClientTests
+    We will write the frontend interaction tests in this project:
+  • Core booking flow: load rooms/bookings (labeled UTC), create a booking, display a 409 Conflict banner showing the occupied time range (without user name) and refresh the schedule, and cancel an upcoming booking.
+  • Backend crash / unavailability resilience: simulate a dropped connection (status 0) or 503 on submit; assert loading stops, submit button re-enables, form input stays intact, a service-unavailable banner renders, and retrying succeeds once the backend recovers.
+
+
+## Concurrency check 
+    there are two requests that can arrive at the same time for the same day with over lapping time 
+    The best way to control this are two options 
+    1 - Register the repository as a singleton with a semaphore (1) (Rejected: only works for a single backend instance, breaks across multiple pods in prod, and serializes unrelated rooms).
+       
+    2 - (Chosen) We register both the bookings service and the repository as scoped. In the PostgreSQL create script for BookingSlots we add a GiST exclusion constraint (EXCLUDE USING gist (roomid WITH =, tstzrange(bookingfrom, bookingto, '[)') WITH &&) WHERE (canceldate IS NULL)) that enforces no overlaps at the database level. For multi-day bookings, the parent Bookings row and all per-day BookingSlots rows are inserted inside a single DB transaction so if even 1 minute on any day conflicts (23P01), the entire booking rolls back cleanly and returns 409 Conflict with the occupied time range.
+    
+
+
+
+## Docker 
+Add a docker-compose.yaml file that spins up a small PostgreSQL instance, with the port and connection string defined in appsettings.json of the C# code (overridable via environment variables) so that when the reviewer runs the code locally it simply connects to that Postgres instance and seeds the tables. 
+
+
+## Data seeding 
+- For the development and testing of this app we will first start with seeding only about 5 rooms even though the requirement is only for 3. We will start with 5 rooms 
+for each room we can generate the room name to be a random superhero name from either the marvel or the DC universe. 
+- For the user data, seed about 15 different active users in the Users table, each with a single first name (no last name needed). The app will not include functionality to add/create new users since user management is not a requirement; we will state this design choice explicitly in the README.
+
+
+###ambiguity clarification questions 
+
+1 - What is the time limit for a day 
+    From 12:00:00 AM to 11:59:59 pm
+2- A booking is only for 1 day but how should you have handle multiple day bookings 
+    Per the kickoff call, multi-day bookings are allowed while still honoring the 1-day rule per slot: if a user makes a booking spanning multiple days, it creates one parent row in Bookings and splits into separate one-day rows in BookingSlots (one row per UTC calendar day) inside a single DB transaction. If any day in that range already has an overlapping booking (even 1 hour or 1 minute), the entire multi-day booking is rejected with 409 and rolled back cleanly.
+3 - Cancelation 
+    If a booking is in the past it can no longer be canceled. 
+4 - Older bookings 
+    A booking cannot be made in the past. It can only be made in the future. We can create a separate page that will show older bookings, and once a booking's end time is in the past it cannot be cancelled or shown in the active/upcoming bookings screen.
+5 - When a room cannot be booked, the 409 message should indicate that the room is already occupied and include the time range that it is occupied to and from. This creates a more informed user experience. It should not show who booked the room.
+6 - The name that is mentioned in the requirements pertains to the user name the name that we have created in the user tables. 

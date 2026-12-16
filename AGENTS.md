@@ -1,0 +1,18 @@
+# Riva Meeting Room Booking — Agent Instructions
+
+## Stack & Structure
+- **Runtime:** .NET 10 (`net10.0`) single ASP.NET Core Web API in `riva_BookingService/` (`Controllers/`, `Models/`, `Models/Dtos/`, `Infrastructure/`, `Repositories/`); xUnit integration tests in `riva_test/BookingServiceTest/`.
+- **Data access:** `Npgsql` (`NpgsqlDataSource` singleton) + `Dapper` with explicit parameterized `snake_case` SQL; `PascalCase` C# models and `camelCase` JSON DTOs; scoped services and repositories.
+- **Database & tests:** Real PostgreSQL via `Testcontainers.PostgreSql` (with optional `TEST_DB_CONNECTION_STRING` env override) and `FakeTimeProvider`; verify DB constraints directly with standalone `.sql` scripts in `riva_test/BookingServiceTest/SqlTests/`.
+
+## Engineering Discipline (SOLID & DRY)
+- **Thin controllers:** Controllers bind inputs and delegate all business rules to services; surface validation and domain errors as RFC 7807 `ProblemDetails` via `[ApiController]` and global `IExceptionHandler`.
+- **SOLID design:** Separate validation (`BookingValidator`), UTC day-splitting (`BookingSlotSplitter`), orchestration (`BookingService`), SQL persistence (`BookingRepository`), and schema seeding (`DatabaseInitializer`) into focused, interface-backed classes wired through DI.
+- **DRY design:** Centralize shared SQL projections, DTO mapping, UTC/15-minute validation, and PostgreSQL SQLSTATE translation (`23P01` → `409`, `23503` → `404`) in reusable helpers; share one Testcontainers + `WebApplicationFactory` fixture across integration tests.
+- **Time & occupancy invariants:** Inject `TimeProvider` everywhere (`GetUtcNow()`); enforce non-overlapping occupancy strictly via the PostgreSQL GiST exclusion constraint on `booking_slots` only; keep `409 Conflict` payloads free of user identity (`bookedByUserId`, `bookedByUserName`).
+
+## Context Pointers (Read Before Acting)
+- **Domain vocabulary & lifecycle states:** Read `docs/GLOSSARY.md` before naming types, routes, DTOs, or statuses.
+- **Finalized API contract, validation & edge cases:** Read `docs/Grilling-Session.md` (Shared Understanding Summary) before planning, writing tests, or implementing endpoints.
+- **Architectural trade-offs & guardrails:** Read `docs/adr/0001-split-bookings-into-per-day-slots.md` through `0004-explicit-sql-and-idempotent-startup-initializer.md` before changing schema, concurrency, users, or startup SQL.
+- **Ticket sequence & scope boundaries:** Read `docs/Task-Breakdown.md` when checking prerequisite tickets or deliverable boundaries.

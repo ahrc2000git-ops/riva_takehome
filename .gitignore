@@ -1,0 +1,24 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# .NET
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
+coverage/
+
+# Node / Angular (for upcoming frontend)
+node_modules/
+dist/
+.angular/
+
+# Local secrets / env
+.env
+.env.local
