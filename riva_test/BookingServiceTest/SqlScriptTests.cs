@@ -1,0 +1,68 @@
+using Dapper;
+using Xunit;
+
+namespace BookingServiceTest;
+
+[Collection(PostgresCollection.Name)]
+public sealed class SqlScriptTests
+{
+    private static readonly string[] ExpectedScripts =
+    [
+        "01_gist_overlap_shapes.sql",
+        "02_allowed_non_overlapping_slots.sql",
+        "03_check_constraints.sql",
+        "04_foreign_keys.sql",
+        "05_cancel_rebook.sql"
+    ];
+
+    private readonly PostgresFixture _fixture;
+
+    public SqlScriptTests(PostgresFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    [Fact]
+    public async Task Every_expected_standalone_SQL_script_passes_against_real_PostgreSQL()
+    {
+        var scriptDirectory = Path.Combine(AppContext.BaseDirectory, "SqlTests");
+        Assert.True(
+            Directory.Exists(scriptDirectory),
+            $"SQL script output directory was not found: {scriptDirectory}. Check the PreserveNewest copy rule.");
+
+        var discoveredScripts = Directory
+            .EnumerateFiles(scriptDirectory, "*.sql", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+
+        var discoveredFileNames = discoveredScripts
+            .Select(Path.GetFileName)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            ExpectedScripts.OrderBy(name => name, StringComparer.Ordinal),
+            discoveredFileNames);
+        Assert.NotEmpty(discoveredScripts);
+
+        foreach (var scriptPath in discoveredScripts)
+        {
+            var fileName = Path.GetFileName(scriptPath);
+
+            try
+            {
+                // Pass the complete file to PostgreSQL. Semicolons inside PL/pgSQL
+                // DO bodies must never be treated as script separators.
+                var sql = await File.ReadAllTextAsync(scriptPath);
+                await using var connection = await _fixture.DataSource.OpenConnectionAsync();
+                await connection.ExecuteAsync(sql, commandTimeout: 120);
+            }
+            catch (Exception exception)
+            {
+                throw new InvalidOperationException(
+                    $"Standalone SQL verification script '{fileName}' failed: {exception.Message}",
+                    exception);
+            }
+        }
+    }
+}

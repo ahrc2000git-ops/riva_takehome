@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RivaBookingService", "riva_BookingService\RivaBookingService.csproj", "{4CD97F07-7197-4A23-B615-989DA08B6281}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BookingServiceTest", "riva_test\BookingServiceTest\BookingServiceTest.csproj", "{E0DBAF4D-61FC-453E-9C66-1725B8B315BF}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{4CD97F07-7197-4A23-B615-989DA08B6281}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4CD97F07-7197-4A23-B615-989DA08B6281}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4CD97F07-7197-4A23-B615-989DA08B6281}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4CD97F07-7197-4A23-B615-989DA08B6281}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E0DBAF4D-61FC-453E-9C66-1725B8B315BF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E0DBAF4D-61FC-453E-9C66-1725B8B315BF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E0DBAF4D-61FC-453E-9C66-1725B8B315BF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E0DBAF4D-61FC-453E-9C66-1725B8B315BF}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

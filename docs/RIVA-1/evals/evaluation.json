@@ -1,0 +1,61 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "Critical gate 1: .NET 10 build and real PostgreSQL automated suite",
+      "passed": true,
+      "evidence": "Independently ran `dotnet build RivaBooking.sln --nologo` with 0 warnings and 0 errors, then `dotnet test RivaBooking.sln --nologo --no-build --verbosity normal`: 2/2 tests passed using a real Testcontainers `postgres:16-alpine` instance, including all five SQL scripts."
+    },
+    {
+      "criterion": "Critical gate 2: required slot exclusion and no parent time exclusion",
+      "passed": true,
+      "evidence": "Inspected live PostgreSQL catalogs after actual application startup. `booking_slots_no_active_overlap` is `EXCLUDE USING gist (room_id WITH =, tstzrange(slot_start_utc, slot_end_utc, '[)') WITH &&) WHERE (cancelled_at_utc IS NULL)`; `btree_gist` is installed. Catalog constraints on `bookings` contain only its primary key, two foreign keys, and time-order check."
+    },
+    {
+      "criterion": "Critical gate 3: deterministic, non-duplicating repeated initialization",
+      "passed": true,
+      "evidence": "Initializer test invokes initialization twice and compares complete ordered snapshots against exact expected GUID/name/active sets. Actual cold and second application starts against the same database both succeeded, leaving rooms=5 and users=15, active=15."
+    },
+    {
+      "criterion": "Critical gate 4: genuine direct PostgreSQL behavioral coverage",
+      "passed": true,
+      "evidence": "Reviewed all five scripts. Six independent overlap blocks catch only `exclusion_violation` (23P01); four range checks catch only `check_violation` (23514); two foreign-key probes catch only `foreign_key_violation` (23503). Unexpected success raises an uncaught exception, while other SQLSTATEs also escape. Allowed-write and cancel/rebook scripts contain positive row-count/state assertions."
+    },
+    {
+      "criterion": "Critical gate 5: non-destructive external-database override",
+      "passed": true,
+      "evidence": "Override generates a unique `riva_test_<GUID>` schema, sets search path to that schema plus public, and drops only that quoted generated schema. Independently ran the suite twice against one external database with a public sentinel table and pre-existing extension: both runs passed, the sentinel remained, no application tables appeared in public, and no fixture schemas remained."
+    },
+    {
+      "criterion": "1. Solution deliverables and build health — 10/10",
+      "passed": true,
+      "evidence": "Traditional solution contains correctly named service and test projects, both net10.0. Required folders exist, Web SDK/Npgsql/Dapper/xUnit/Testcontainers dependencies are present, and no ORM, migration framework, weather template, WebApplicationFactory, or later-ticket domain/API implementation was found."
+    },
+    {
+      "criterion": "2. Compose, configuration, DI, and actual startup initialization — 15/15",
+      "passed": true,
+      "evidence": "`docker compose config` validated the exact postgres:16-alpine service, credentials, database, 5432 mapping, named volume, and pg_isready health check with no initdb mounts. Configuration matches Compose; environment override and blank-configuration failure were exercised. DI registers singleton NpgsqlDataSource and TimeProvider.System plus scoped initializer, and Program awaits scoped initialization before RunAsync. Cold/restart smoke checks passed."
+    },
+    {
+      "criterion": "3. Schema fidelity and ADR guardrails — 25/25",
+      "passed": true,
+      "evidence": "Live catalog inspection confirmed all four tables, all 19 required columns with correct types/nullability/defaults, primary keys, room-name uniqueness, five foreign keys, both range checks, exact partial half-open GiST exclusion, and no competing parent exclusion or time-window unique index. Schema and inline constraints reside solely in the transactional C# initializer."
+    },
+    {
+      "criterion": "4. Seed fidelity and initializer idempotency — 15/15",
+      "passed": true,
+      "evidence": "Production initializer contains one deterministic source of truth for all five rooms and 15 users with exact GUIDs/names and explicit active=TRUE. Parameterized Dapper inserts use ON CONFLICT DO NOTHING, with no random runtime GUID generation or destructive reseeding. Async connection, transaction, commands, and commit all accept cancellation."
+    },
+    {
+      "criterion": "5. Direct PostgreSQL behavioral coverage — 25/25",
+      "passed": true,
+      "evidence": "Scripts exercise every required scenario: six same-room overlap shapes; adjacent and different-room allowed writes with count assertions; zero/reversed parent and slot ranges; unknown room and user independently; and book/cancel twice followed by a third booking with three retained slots, two cancelled, and only the third active. Complete files execute transactionally and roll back."
+    },
+    {
+      "criterion": "6. Test fixture, standalone scripts, isolation, and maintainability — 10/10",
+      "passed": true,
+      "evidence": "One async collection fixture provisions/disposes ephemeral PostgreSQL by default and disables collection parallelization. Override setup/cleanup is schema-local and repeat-safe. PreserveNewest copies all five SQL files; runner asserts the exact nonempty filename set, reads each complete file, and wraps failures with filenames. Scripts use standard PostgreSQL, BEGIN/ROLLBACK, fixed IDs, and are suitable for psql ON_ERROR_STOP execution."
+    }
+  ]
+}
