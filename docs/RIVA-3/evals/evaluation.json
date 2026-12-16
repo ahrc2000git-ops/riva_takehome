@@ -1,0 +1,46 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "Critical gate: complete build and real-PostgreSQL test suite",
+      "passed": true,
+      "evidence": "Independently ran dotnet build RivaBooking.sln --nologo with 0 warnings/errors and dotnet test RivaBooking.sln --nologo --no-build: 102 passed, 0 failed, 0 skipped. Existing SQL/schema tests remain enabled; earlier test changes only adapt them to the composed fixture."
+    },
+    {
+      "criterion": "Paginated Rooms End-to-End Behavior — 24 points",
+      "passed": true,
+      "evidence": "Independent raw HTTP requests against a separately launched API and disposable PostgreSQL 16 database returned exactly Batman/Iron Man, Spider-Man/Superman, Wonder Woman, and an empty array on pages 1–4. GUIDs, exact camelCase property sets, requested page values, totalCount=5, and totalPages=3 were correct. pageSize=50 returned all five rooms with totalPages=1; independent defaults and overflow-safe large-page behavior were also verified. A committed temporary room insertion changed totalCount to 6 and ordering immediately, then cleanup restored seed state."
+    },
+    {
+      "criterion": "Active Users Contract — 12 points",
+      "passed": true,
+      "evidence": "Independent GET /v1/users returned a top-level array of exactly Alice through Olivia with deterministic suffixes 001–015 and only userId/name. A committed non-seed active=FALSE user named to sort first was excluded while all 15 active users remained; the row was deleted afterward. SQL and initializer source preserve inactive rows."
+    },
+    {
+      "criterion": "Pagination Validation and Error Fidelity — 8 points",
+      "passed": true,
+      "evidence": "Independent requests for page=0, page=-1, pageSize=0, pageSize=-1, and pageSize=51 each returned application/problem+json with status=400, title=Bad Request, useful detail, and instance=/v1/rooms. Malformed integer binding also returned 400 ProblemDetails. RoomService throws BookingValidationException; controllers do not catch it, and GlobalExceptionHandler produces the response."
+    },
+    {
+      "criterion": "Architecture, SQL, and Reusable Lookup Helpers — 18 points",
+      "passed": true,
+      "evidence": "RoomsController/UsersController only bind, delegate, and return under [ApiController] /v1 routes. Separate interface-backed services/repositories are scoped; NpgsqlDataSource and TimeProvider remain singleton. Repositories contain explicit snake_case Dapper SQL, room_name ordering, COUNT(*), parameterized LIMIT/OFFSET/GUIDs, active filtering, and cancellation propagation. Real-PostgreSQL tests verified RoomExistsAsync true/false and GetActiveUserAsync active/missing/inactive outcomes. Production classes are separated and documented."
+    },
+    {
+      "criterion": "CORS Configuration and Middleware — 12 points",
+      "passed": true,
+      "evidence": "appsettings.json contains the required origin array. Program.cs filters whitespace, falls back to http://localhost:4200, uses a named WithOrigins policy with AllowAnyHeader/AllowAnyMethod, no wildcard/credentials, and places UseCors before MapControllers. Independently launched the API with the configured entry overridden to whitespace: a genuine allowed-origin preflight still returned 204 and exactly Access-Control-Allow-Origin: http://localhost:4200; an untrusted preflight returned no allow-origin header."
+    },
+    {
+      "criterion": "Reusable HTTP/PostgreSQL/Fake-Time Harness — 16 points",
+      "passed": true,
+      "evidence": "Mvc.Testing 10.0.0 is referenced. BookingApiFactory is a reusable WebApplicationFactory<Program> in the nonparallel shared collection, replaces NpgsqlDataSource and TimeProvider before startup with the fixture instance and its exposed FakeTimeProvider, and retains normal application services. Wiring tests prove reference equality, initial 2026-01-01T00:00:00Z, shared explicit clock advancement across clients, and no client-created reset. Fixture ownership/disposal and committed-mutation cleanup are correct; no endpoint-specific shortcuts exist."
+    },
+    {
+      "criterion": "Build Health, Swagger, and Scope Discipline — 10 points",
+      "passed": true,
+      "evidence": "Build/test health is clean with substantive discovery. Independent Development Swagger retrieval exposed /v1/rooms and /v1/users, integer page/pageSize parameters with defaults, the complete paginated RoomResponse schema, and UserResponse array schema using the existing Swashbuckle dependency. Runtime validation responses were independently inspected. Existing deterministic seeds, schema, GiST constraint, initializer, JSON conventions, and RIVA-2 components remain intact; no later booking endpoint implementation was introduced."
+    }
+  ]
+}

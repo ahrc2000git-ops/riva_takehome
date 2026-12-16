@@ -23,10 +23,10 @@ public sealed class SqlScriptTests
     /// <summary>
     /// Creates the SQL script verification runner bound to the shared PostgreSQL fixture.
     /// </summary>
-    /// <param name="fixture">Shared PostgreSQL test fixture.</param>
-    public SqlScriptTests(PostgresFixture fixture)
+    /// <param name="fixture">Composed collection fixture owning the shared PostgreSQL database and API host.</param>
+    public SqlScriptTests(BookingApiFixture fixture)
     {
-        _fixture = fixture;
+        _fixture = fixture.Postgres;
     }
 
     /// <summary>

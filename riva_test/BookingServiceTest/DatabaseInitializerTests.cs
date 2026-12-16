@@ -11,43 +11,15 @@ namespace BookingServiceTest;
 [Collection(PostgresCollection.Name)]
 public sealed class DatabaseInitializerTests
 {
-    private static readonly RoomSnapshot[] ExpectedRooms =
-    [
-        new(Guid.Parse("10000000-0000-0000-0000-000000000001"), "Iron Man"),
-        new(Guid.Parse("10000000-0000-0000-0000-000000000002"), "Batman"),
-        new(Guid.Parse("10000000-0000-0000-0000-000000000003"), "Superman"),
-        new(Guid.Parse("10000000-0000-0000-0000-000000000004"), "Wonder Woman"),
-        new(Guid.Parse("10000000-0000-0000-0000-000000000005"), "Spider-Man")
-    ];
-
-    private static readonly UserSnapshot[] ExpectedUsers =
-    [
-        new(Guid.Parse("20000000-0000-0000-0000-000000000001"), "Alice", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000002"), "Bob", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000003"), "Carol", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000004"), "David", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000005"), "Emma", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000006"), "Frank", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000007"), "Grace", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000008"), "Henry", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000009"), "Ivy", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000010"), "Jack", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000011"), "Karen", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000012"), "Liam", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000013"), "Maya", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000014"), "Noah", true),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000015"), "Olivia", true)
-    ];
-
     private readonly PostgresFixture _fixture;
 
     /// <summary>
     /// Creates the initializer test class bound to the shared PostgreSQL fixture.
     /// </summary>
-    /// <param name="fixture">Shared PostgreSQL test fixture.</param>
-    public DatabaseInitializerTests(PostgresFixture fixture)
+    /// <param name="fixture">Composed collection fixture owning the shared PostgreSQL database and API host.</param>
+    public DatabaseInitializerTests(BookingApiFixture fixture)
     {
-        _fixture = fixture;
+        _fixture = fixture.Postgres;
     }
 
     /// <summary>
@@ -66,16 +38,16 @@ public sealed class DatabaseInitializerTests
         var second = await SnapshotSeedDataAsync();
 
         Assert.Equal(5, first.Rooms.Length);
-        Assert.Equal(ExpectedRooms, first.Rooms);
+        Assert.Equal(SeedTestData.RoomsById, first.Rooms);
         Assert.Equal(15, first.Users.Length);
-        Assert.Equal(ExpectedUsers, first.Users);
+        Assert.Equal(SeedTestData.UsersById, first.Users);
         Assert.Equal(15, first.Users.Count(user => user.Active));
         Assert.All(first.Users, user => Assert.True(user.Active));
 
         Assert.Equal(first.Rooms, second.Rooms);
         Assert.Equal(first.Users, second.Users);
-        Assert.Equal(ExpectedRooms, second.Rooms);
-        Assert.Equal(ExpectedUsers, second.Users);
+        Assert.Equal(SeedTestData.RoomsById, second.Rooms);
+        Assert.Equal(SeedTestData.UsersById, second.Users);
     }
 
     /// <summary>

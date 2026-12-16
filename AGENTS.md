@@ -7,6 +7,7 @@
 
 ## Engineering Discipline (SOLID & DRY)
 - **Thin controllers:** Controllers bind inputs and delegate all business rules to services; surface validation and domain errors as RFC 7807 `ProblemDetails` via `[ApiController]` and global `IExceptionHandler`.
+- **Error handling & logging:** Wrap controller actions and service methods in `try/catch` blocks with injected `ILogger<T>` so domain errors (`LogWarning`) and unexpected failures (`LogError`) are logged with contextual parameters, then rethrow (`throw;`) so `GlobalExceptionHandler` / `UseExceptionHandler` communicates consistent RFC 7807 `ProblemDetails` to the frontend without swallowing exceptions.
 - **SOLID design:** Separate validation (`BookingValidator`), UTC day-splitting (`BookingSlotSplitter`), orchestration (`BookingService`), SQL persistence (`BookingRepository`), and schema seeding (`DatabaseInitializer`) into focused, interface-backed classes wired through DI.
 - **DRY design:** Centralize shared SQL projections, DTO mapping, UTC/15-minute validation, and PostgreSQL SQLSTATE translation (`23P01` → `409`, `23503` → `404`) in reusable helpers; share one Testcontainers + `WebApplicationFactory` fixture across integration tests.
 - **Time & occupancy invariants:** Inject `TimeProvider` everywhere (`GetUtcNow()`); enforce non-overlapping occupancy strictly via the PostgreSQL GiST exclusion constraint on `booking_slots` only; keep `409 Conflict` payloads free of user identity (`bookedByUserId`, `bookedByUserName`).

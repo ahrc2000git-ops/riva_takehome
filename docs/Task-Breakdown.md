@@ -144,7 +144,7 @@ Implement the reference lookup endpoints (`GET /v1/rooms` and `GET /v1/users`) t
 This ticket establishes the reusable `WebApplicationFactory` + `Testcontainers.PostgreSql` + `FakeTimeProvider` HTTP integration test harness shared by all subsequent API tickets (DRY).
 
 **Endpoints & Config:**
-- `GET /v1/rooms` → `200 OK` returning seeded rooms ordered by `room_name ASC` (`roomId`, `roomName`).
+- `GET /v1/rooms?page=1&pageSize=2` → `200 OK` returning `PagedResponse<RoomResponse>` (`items`, `page`, `pageSize`, `totalCount`, `totalPages`) ordered by `room_name ASC` (default 2 rooms per page, max 50; `400 ProblemDetails` on invalid bounds).
 - `GET /v1/users` → `200 OK` returning active seeded users (`WHERE active = TRUE`) ordered by `name ASC` (`userId`, `name`).
 - Reusable repository lookup helpers (`RoomExistsAsync`, `GetActiveUserAsync`) ready for booking creation and query filter validation in `[RIVA-4]` and `[RIVA-5]`.
 - CORS policy in `Program.cs` reading allowed origins from `appsettings.json` (defaulting to `http://localhost:4200`).

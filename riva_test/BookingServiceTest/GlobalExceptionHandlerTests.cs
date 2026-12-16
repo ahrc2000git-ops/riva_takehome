@@ -2,6 +2,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
@@ -171,9 +172,11 @@ public sealed class GlobalExceptionHandlerTests
         return context;
     }
 
-    // Create the handler wired with the context's real IProblemDetailsService.
+    // Create the handler wired with the context's real IProblemDetailsService and a no-op logger.
     private static GlobalExceptionHandler CreateHandler(HttpContext context) =>
-        new(context.RequestServices.GetRequiredService<IProblemDetailsService>());
+        new(
+            context.RequestServices.GetRequiredService<IProblemDetailsService>(),
+            NullLogger<GlobalExceptionHandler>.Instance);
 
     // Read and parse a handler response after restoring the stream position.
     private static async Task<JsonDocument> ReadProblemAsync(HttpContext context) =>

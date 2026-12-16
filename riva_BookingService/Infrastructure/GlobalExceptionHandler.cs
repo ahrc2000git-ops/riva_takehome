@@ -1,5 +1,5 @@
 // File: GlobalExceptionHandler.cs
-// Translates known domain exceptions into RFC 7807 ProblemDetails responses via IProblemDetailsService.
+// Logs unhandled exceptions and translates known domain exceptions into RFC 7807 ProblemDetails via IProblemDetailsService.
 
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -10,18 +10,23 @@ namespace RivaBookingService.Infrastructure;
 public sealed class GlobalExceptionHandler : IExceptionHandler
 {
     private readonly IProblemDetailsService _problemDetailsService;
+    private readonly ILogger<GlobalExceptionHandler> _logger;
 
     /// <summary>
-    /// Creates a global exception handler backed by ASP.NET Core's RFC 7807 IProblemDetailsService pipeline.
+    /// Creates a global exception handler backed by ASP.NET Core's RFC 7807 IProblemDetailsService pipeline and logger.
     /// </summary>
     /// <param name="problemDetailsService">Framework ProblemDetails writer configured via AddProblemDetails.</param>
-    public GlobalExceptionHandler(IProblemDetailsService problemDetailsService)
+    /// <param name="logger">Structured logger for handled domain errors and unhandled exceptions.</param>
+    public GlobalExceptionHandler(
+        IProblemDetailsService problemDetailsService,
+        ILogger<GlobalExceptionHandler> logger)
     {
         _problemDetailsService = problemDetailsService ?? throw new ArgumentNullException(nameof(problemDetailsService));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
-    /// Handles 400, 404, and 409 domain exceptions as sanitized RFC 7807 ProblemDetails; leaves unrelated exceptions unhandled.
+    /// Handles 400, 404, and 409 domain exceptions as sanitized RFC 7807 ProblemDetails; logs and delegates unrelated exceptions.
     /// </summary>
     /// <param name="httpContext">Active HTTP context for the failed request.</param>
     /// <param name="exception">Unhandled exception raised during request execution.</param>
@@ -43,8 +48,20 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
 
         if (statusCode == 0)
         {
+            _logger.LogError(
+                exception,
+                "Unhandled exception on {Method} {Path}.",
+                httpContext.Request.Method,
+                httpContext.Request.Path.Value);
             return false;
         }
+
+        _logger.LogWarning(
+            "Domain exception mapped to HTTP {StatusCode} on {Method} {Path}: {Message}",
+            statusCode,
+            httpContext.Request.Method,
+            httpContext.Request.Path.Value,
+            exception.Message);
 
         var problem = new ProblemDetails
         {

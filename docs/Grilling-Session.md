@@ -309,3 +309,11 @@ Should we adopt all four rules?
 - Next steps requested:
   1. Break the backend build into smaller verifiable tasks and save them to ClickUp list `1800810000001325` (`https://app.clickup.com/90141825417/v/l/li/1800810000001325?pr=1800810000000529`) using `/Users/ali/beamai-copy-agy/scripts`.
   2. Use the development harness under `/Users/ali/ali-Agents/Agent_learning/harness` for execution.
+
+---
+
+### Post-RIVA-2 / RIVA-3 Refinements
+- **Swagger:** Added `Swashbuckle.AspNetCore` in Development (`/swagger`, `/swagger/v1/swagger.json`) so API contracts are inspectable and manually testable.
+- **Exceptions Namespace:** Moved domain exceptions (`BookingValidationException`, `EntityNotFoundException`, `BookingConflictException`) into `riva_BookingService/Exceptions/` (`RivaBookingService.Exceptions`).
+- **Rooms Pagination (RIVA-3 refinement):** `GET /v1/rooms?page=1&pageSize=2` returns a `PagedResponse<RoomResponse>` (`items`, `page`, `pageSize`, `totalCount`, `totalPages`) defaulting to **2 rooms per page** (max `50`, `400 ProblemDetails` on `page < 1`, `pageSize < 1`, or `pageSize > 50`, `200 OK` with empty `items` when `page > totalPages`) so rooms with many bookings remain readable in the UI. `GET /v1/users` remains unpaginated.
+- **Error Handling & Logging:** Controllers and services wrap operations in `try/catch` with injected `ILogger<T>` and rethrow (`throw;`) so `GlobalExceptionHandler` + `AddProblemDetails()` return uniform RFC 7807 `ProblemDetails` (`400`, `404`, `409`, and frontend-safe `500` `detail`) without swallowing exceptions.
