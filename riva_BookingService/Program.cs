@@ -1,5 +1,8 @@
+// Configures the API's persistence, strict JSON contracts, domain services, error pipeline, and Swagger.
+using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
 using Npgsql;
+using RivaBookingService.Infrastructure;
 using RivaBookingService.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,7 +15,12 @@ if (string.IsNullOrWhiteSpace(connectionString))
         "Set it in appsettings.json or with the ConnectionStrings__BookingDatabase environment variable.");
 }
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new UtcZDateTimeOffsetConverter());
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -27,6 +35,10 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddSingleton<NpgsqlDataSource>(_ => NpgsqlDataSource.Create(connectionString));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IDatabaseInitializer, DatabaseInitializer>();
+builder.Services.AddScoped<IBookingValidator, BookingValidator>();
+builder.Services.AddScoped<IBookingSlotSplitter, BookingSlotSplitter>();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var app = builder.Build();
 
@@ -39,6 +51,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
+app.UseExceptionHandler();
 app.MapControllers();
 
 await using (var scope = app.Services.CreateAsyncScope())

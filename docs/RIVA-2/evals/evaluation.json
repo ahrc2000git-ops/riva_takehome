@@ -1,0 +1,41 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "1. Domain Model and DTO Fidelity",
+      "passed": true,
+      "evidence": "Inspected every model and DTO. All required sealed types, exact properties, init-only accessors, enum members, nullable cancellation timestamps, DateOnly slot dates, safe string/Slots defaults, and identity-free ConflictWindowDto are present. DTO serialization probes confirmed camelCase names, string statuses including InProgress, yyyy-MM-dd dates, trailing-Z timestamps, and an empty slots array."
+    },
+    {
+      "criterion": "2. Strict and Symmetric UTC Conversion",
+      "passed": true,
+      "evidence": "UtcZDateTimeOffsetConverter checks the raw JSON token and complete value with a strict uppercase-T/Z syntax before invariant parsing. Independent probes rejected offset-less, +00:00, nonzero-offset, lowercase-z/t, whitespace, malformed, impossible-date, trailing-content, and non-string inputs with JsonException. Valid minute/second/fractional forms returned zero offset; one-tick and seven-digit round-trips were preserved, and writing always emitted UTC trailing Z without +00:00. Real ApiController binding probes returned 400 for invalid timestamps."
+    },
+    {
+      "criterion": "3. BookingValidator Contract and Boundaries",
+      "passed": true,
+      "evidence": "The public interface-backed sealed validator constructor-injects TimeProvider and samples GetUtcNow only for the future comparison. Independent probes verified exact-now/past rejection, strictly future acceptance, both-endpoint off-grid and 1/10/10000/10000000-tick rejection, nonzero-offset rejection, zero/reversed ranges, inclusive 15-minute and 14-day boundaries, over-maximum messaging, and independent empty room/user GUID errors. Source inspection confirmed the required deterministic rule order and exact messages."
+    },
+    {
+      "criterion": "4. BookingSlotSplitter Semantics",
+      "passed": true,
+      "evidence": "Independent probes checked same-day, 23:00-to-midnight, 23:45-to-00:15, multi-day, mid-day exact-14-day, and midnight-to-midnight exact-14-day ranges. Counts were respectively 1, 1, 2, 3, 15, and 14 where applicable. Every slot retained parent/room IDs, had a unique nonempty ID and null cancellation, remained within one UTC date, and all sequences were ascending, contiguous, nonempty, at least 15 minutes, and reconstructed the full occupied duration. The implementation is a pure UTC calendar algorithm."
+    },
+    {
+      "criterion": "5. ProblemDetails and Privacy-Safe Error Pipeline",
+      "passed": true,
+      "evidence": "An independent real Kestrel pipeline registered with GlobalExceptionHandler produced 400/Bad Request, 404/Not Found, and 409/Conflict with application/problem+json, exact domain detail, and request-path instance. The 409 conflicts value was an ordered JSON array containing only startUtc/endUtc with trailing Z; 400/404 had no conflicts extension. The complete 409 body contained no user/booker identity, and an unrelated InvalidOperationException remained a 500 rather than being misclassified. Conflict input materialization and non-null defaults were also verified."
+    },
+    {
+      "criterion": "6. DI, Architecture, and Scope Discipline",
+      "passed": true,
+      "evidence": "Program.cs preserves singleton NpgsqlDataSource and TimeProvider.System, scoped initializer, controllers, and Swagger; adds scoped validator/splitter, ProblemDetails, GlobalExceptionHandler, strict controller JSON converters, and UseExceptionHandler before MapControllers. Resolved MVC options contained exactly one custom DateTimeOffset converter plus JsonStringEnumConverter, and independent scope probes confirmed scoped validator/splitter and singleton TimeProvider. No premature controllers, persistence/orchestration, lifecycle calculator, HTTP factory, CORS, schema changes, or client work were introduced."
+    },
+    {
+      "criterion": "7. Build Health and Meaningful Verification",
+      "passed": true,
+      "evidence": "From the repository root, dotnet build RivaBooking.sln succeeded with 0 warnings/errors and dotnet test RivaBooking.sln --no-build passed 83/83 tests with 0 failed and 0 skipped. Microsoft.Extensions.TimeProvider.Testing is referenced and FakeTimeProvider is used. RIVA-1 PostgreSQL fixture, initializer test, and all five standalone SQL checks remain unchanged and executed. Submitted tests make specific serialized-body, raw-token, tick, boundary, privacy, and slot-invariant assertions; independent probes additionally verified middleware and registration behavior."
+    }
+  ]
+}

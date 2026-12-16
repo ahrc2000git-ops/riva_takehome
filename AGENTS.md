@@ -11,6 +11,8 @@
 - **DRY design:** Centralize shared SQL projections, DTO mapping, UTC/15-minute validation, and PostgreSQL SQLSTATE translation (`23P01` → `409`, `23503` → `404`) in reusable helpers; share one Testcontainers + `WebApplicationFactory` fixture across integration tests.
 - **Time & occupancy invariants:** Inject `TimeProvider` everywhere (`GetUtcNow()`); enforce non-overlapping occupancy strictly via the PostgreSQL GiST exclusion constraint on `booking_slots` only; keep `409 Conflict` payloads free of user identity (`bookedByUserId`, `bookedByUserName`).
 - **Class convention** each class should be defined separately in its own file. Do not add multiple classes in the same file 
+- **Comments** Add a comment at the start of the file explainig what the file/class is about. Also add a comment at the start of each method explaining providing a summary, input and output of each method 
+- **coding convention** keep the implementation human readable and easy to understand 
 
 ## Context Pointers (Read Before Acting)
 - **Domain vocabulary & lifecycle states:** Read `docs/GLOSSARY.md` before naming types, routes, DTOs, or statuses.
