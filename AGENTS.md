@@ -1,7 +1,7 @@
 # Riva Meeting Room Booking — Agent Instructions
 
 ## Stack & Structure
-- **Runtime:** .NET 10 (`net10.0`) single ASP.NET Core Web API in `riva_BookingService/` (`Controllers/`, `Models/`, `Models/Dtos/`, `Infrastructure/`, `Repositories/`); xUnit integration tests in `riva_test/BookingServiceTest/`.
+- **Runtime:** .NET 10 (`net10.0`) single ASP.NET Core Web API in `riva_BookingService/` (`Controllers/`, `Exceptions/`, `Models/`, `Models/Dtos/`, `Infrastructure/`, `Repositories/`); xUnit integration tests in `riva_test/BookingServiceTest/`.
 - **Data access:** `Npgsql` (`NpgsqlDataSource` singleton) + `Dapper` with explicit parameterized `snake_case` SQL; `PascalCase` C# models and `camelCase` JSON DTOs; scoped services and repositories.
 - **Database & tests:** Real PostgreSQL via `Testcontainers.PostgreSql` (with optional `TEST_DB_CONNECTION_STRING` env override) and `FakeTimeProvider`; verify DB constraints directly with standalone `.sql` scripts in `riva_test/BookingServiceTest/SqlTests/`.
 

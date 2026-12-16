@@ -1,4 +1,5 @@
 // Validates booking IDs, UTC timestamps, grid alignment, duration, and future start in a fixed order.
+using RivaBookingService.Exceptions;
 using RivaBookingService.Models.Dtos;
 
 namespace RivaBookingService.Infrastructure;

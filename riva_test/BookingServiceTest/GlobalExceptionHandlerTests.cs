@@ -2,6 +2,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using Xunit;

@@ -1,5 +1,6 @@
 // Exercises every deterministic booking-validation boundary using a controlled UTC clock.
 using Microsoft.Extensions.Time.Testing;
+using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using Xunit;

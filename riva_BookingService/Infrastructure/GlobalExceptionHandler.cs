@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using RivaBookingService.Exceptions;
 using RivaBookingService.Models.Dtos;
 
 namespace RivaBookingService.Infrastructure;
