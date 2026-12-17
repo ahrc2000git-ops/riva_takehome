@@ -1,9 +1,10 @@
 // File: BookingRepository.cs
-// Persists bookings atomically and executes shared joined single/list reads with explicit PostgreSQL SQL.
+// Persists booking creation and two-tier soft cancellation atomically, with shared explicit PostgreSQL read/write SQL.
 
 using System.Text;
 using Dapper;
 using Npgsql;
+using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models;
 
@@ -77,6 +78,52 @@ public sealed class BookingRepository : IBookingRepository
           AND slot_start_utc < @EndUtc
           AND slot_end_utc > @StartUtc
         ORDER BY slot_start_utc ASC, slot_end_utc ASC;
+        """;
+
+    private const string LockBookingSql = """
+        SELECT booking_id AS "BookingId",
+               booking_start_utc AS "BookingStartUtc",
+               cancelled_at_utc AS "CancelledAtUtc"
+        FROM bookings
+        WHERE booking_id = @BookingId
+        FOR UPDATE;
+        """;
+
+    private const string SelectBookingSlotForCancellationSql = $"""
+        SELECT
+        {BookingSlotColumns}
+        FROM booking_slots
+        WHERE booking_slot_id = @SlotId
+          AND booking_id = @BookingId;
+        """;
+
+    private const string CancelActiveBookingSql = """
+        UPDATE bookings
+        SET cancelled_at_utc = @NowUtc
+        WHERE booking_id = @BookingId
+          AND cancelled_at_utc IS NULL;
+        """;
+
+    private const string CancelActiveBookingSlotsSql = """
+        UPDATE booking_slots
+        SET cancelled_at_utc = @NowUtc
+        WHERE booking_id = @BookingId
+          AND cancelled_at_utc IS NULL;
+        """;
+
+    private const string CancelActiveBookingSlotSql = """
+        UPDATE booking_slots
+        SET cancelled_at_utc = @NowUtc
+        WHERE booking_slot_id = @SlotId
+          AND booking_id = @BookingId
+          AND cancelled_at_utc IS NULL;
+        """;
+
+    private const string CountActiveBookingSlotsSql = """
+        SELECT COUNT(*)
+        FROM booking_slots
+        WHERE booking_id = @BookingId
+          AND cancelled_at_utc IS NULL;
         """;
 
     private readonly NpgsqlDataSource _dataSource;
@@ -181,6 +228,142 @@ public sealed class BookingRepository : IBookingRepository
     }
 
     /// <summary>
+    /// Locks one parent, applies cancellation-before-cutoff precedence, and commits guarded parent/active-child updates atomically.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier to cancel.</param>
+    /// <param name="nowUtc">Single service-captured instant used for the strict start check and every timestamp write.</param>
+    /// <param name="cancellationToken">Token propagated to all commands and the transaction commit.</param>
+    /// <returns>A task completing after commit; every failure rolls back before its domain or unexpected exception propagates.</returns>
+    public async Task CancelBookingAsync(
+        Guid bookingId,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            var booking = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
+
+            if (booking.CancelledAtUtc is not null)
+            {
+                throw new BookingConflictException($"Booking '{bookingId}' has already been cancelled.");
+            }
+
+            if (booking.BookingStartUtc <= nowUtc)
+            {
+                throw new BookingValidationException(
+                    $"Booking '{bookingId}' cannot be cancelled because it has already started.");
+            }
+
+            var parameters = new { BookingId = bookingId, NowUtc = nowUtc };
+            var affectedRows = await connection.ExecuteAsync(new CommandDefinition(
+                CancelActiveBookingSql,
+                parameters,
+                transaction: transaction,
+                cancellationToken: cancellationToken));
+
+            EnsureGuardedUpdateSucceeded(
+                affectedRows,
+                $"Booking '{bookingId}' has already been cancelled.");
+
+            await connection.ExecuteAsync(new CommandDefinition(
+                CancelActiveBookingSlotsSql,
+                parameters,
+                transaction: transaction,
+                cancellationToken: cancellationToken));
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Serializes on the parent row, cancels a matching unstarted slot, and rolls up the parent when no active child remains.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier used for both locking and slot ownership.</param>
+    /// <param name="slotId">Target child identifier.</param>
+    /// <param name="nowUtc">Single service-captured instant used for the strict slot start check and timestamp writes.</param>
+    /// <param name="cancellationToken">Token propagated to all commands and the transaction commit.</param>
+    /// <returns>A task completing after commit; rejected lookups, states, and cutoffs leave every timestamp unchanged.</returns>
+    public async Task CancelBookingSlotAsync(
+        Guid bookingId,
+        Guid slotId,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            _ = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
+
+            var slotParameters = new { BookingId = bookingId, SlotId = slotId };
+            var slot = await connection.QuerySingleOrDefaultAsync<BookingSlot>(new CommandDefinition(
+                SelectBookingSlotForCancellationSql,
+                slotParameters,
+                transaction: transaction,
+                cancellationToken: cancellationToken));
+
+            if (slot is null)
+            {
+                throw new EntityNotFoundException(
+                    $"Booking slot '{slotId}' was not found for booking '{bookingId}'.");
+            }
+
+            if (slot.CancelledAtUtc is not null)
+            {
+                throw new BookingConflictException($"Booking slot '{slotId}' has already been cancelled.");
+            }
+
+            if (slot.SlotStartUtc <= nowUtc)
+            {
+                throw new BookingValidationException(
+                    $"Booking slot '{slotId}' cannot be cancelled because it has already started.");
+            }
+
+            var writeParameters = new { BookingId = bookingId, SlotId = slotId, NowUtc = nowUtc };
+            var affectedRows = await connection.ExecuteAsync(new CommandDefinition(
+                CancelActiveBookingSlotSql,
+                writeParameters,
+                transaction: transaction,
+                cancellationToken: cancellationToken));
+
+            EnsureGuardedUpdateSucceeded(
+                affectedRows,
+                $"Booking slot '{slotId}' has already been cancelled.");
+
+            var activeSlotCount = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                CountActiveBookingSlotsSql,
+                new { BookingId = bookingId },
+                transaction: transaction,
+                cancellationToken: cancellationToken));
+
+            if (activeSlotCount == 0)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    CancelActiveBookingSql,
+                    new { BookingId = bookingId, NowUtc = nowUtc },
+                    transaction: transaction,
+                    cancellationToken: cancellationToken));
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Loads one parent with joined display names and attaches all child slots using the shared read projections.
     /// </summary>
     /// <param name="bookingId">Parent booking identifier to retrieve.</param>
@@ -273,6 +456,43 @@ public sealed class BookingRepository : IBookingRepository
             cancellationToken: cancellationToken));
 
         return BookingReadModelGrouper.Group(rows);
+    }
+
+    /// <summary>
+    /// Acquires the shared parent-row lock before either cancellation flow validates persisted state, or throws 404 if absent.
+    /// </summary>
+    /// <param name="connection">Open PostgreSQL connection owning the cancellation transaction.</param>
+    /// <param name="transaction">Active transaction whose lifetime retains the row lock.</param>
+    /// <param name="bookingId">Parent booking identifier to lock.</param>
+    /// <param name="cancellationToken">Token propagated to the locking query.</param>
+    /// <returns>The locked parent's cancellation-relevant fields.</returns>
+    private static async Task<Booking> LockRequiredBookingAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid bookingId,
+        CancellationToken cancellationToken)
+    {
+        var booking = await connection.QuerySingleOrDefaultAsync<Booking>(new CommandDefinition(
+            LockBookingSql,
+            new { BookingId = bookingId },
+            transaction: transaction,
+            cancellationToken: cancellationToken));
+
+        return booking ?? throw new EntityNotFoundException($"Booking '{bookingId}' was not found.");
+    }
+
+    /// <summary>
+    /// Converts a zero-row guarded cancellation update into the required privacy-safe duplicate-cancellation conflict.
+    /// </summary>
+    /// <param name="affectedRows">Number of rows changed by the guarded UPDATE.</param>
+    /// <param name="conflictMessage">Caller-facing message containing only the target booking or slot identifier.</param>
+    /// <returns>Nothing when exactly one row was updated; otherwise throws BookingConflictException.</returns>
+    private static void EnsureGuardedUpdateSucceeded(int affectedRows, string conflictMessage)
+    {
+        if (affectedRows != 1)
+        {
+            throw new BookingConflictException(conflictMessage);
+        }
     }
 
     /// <summary>

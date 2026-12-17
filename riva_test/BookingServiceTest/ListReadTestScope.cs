@@ -1,5 +1,5 @@
 // File: ListReadTestScope.cs
-// Owns RIVA-5 rooms, users, and direct-SQL booking fixtures with deterministic slot geometry and reliable cleanup.
+// Owns isolated rooms, users, and direct-SQL booking fixtures with deterministic slot geometry, audit readers, and cleanup.
 
 using Dapper;
 using Npgsql;
@@ -147,22 +147,61 @@ internal sealed class ListReadTestScope : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads one parent's persisted child rows for cancellation-retention and direct-PostgreSQL assertions.
+    /// Reads one parent's persisted child IDs and cancellation timestamps for direct-PostgreSQL assertions.
     /// </summary>
     /// <param name="bookingId">Parent booking identifier.</param>
     /// <returns>Ordered pairs of persisted child slot IDs and optional cancellation timestamps.</returns>
-    internal async Task<(Guid SlotId, DateTimeOffset? CancelledAtUtc)[]> GetPersistedSlotsAsync(Guid bookingId)
+    internal async Task<(Guid SlotId, DateTimeOffset? CancelledAtUtc)[]> GetPersistedSlotsAsync(Guid bookingId) =>
+        (await GetPersistedSlotDetailsAsync(bookingId))
+            .Select(slot => (slot.BookingSlotId, slot.CancelledAtUtc))
+            .ToArray();
+
+    /// <summary>
+    /// Reads one parent's complete persisted row for cancellation-audit and failed-write atomicity assertions.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier.</param>
+    /// <returns>The persisted parent model, or null when no such parent exists.</returns>
+    internal async Task<Booking?> GetParentAsync(Guid bookingId)
+    {
+        await using var connection = await _dataSource.OpenConnectionAsync();
+        return await connection.QuerySingleOrDefaultAsync<Booking>(
+            """
+            SELECT booking_id AS BookingId,
+                   room_id AS RoomId,
+                   booked_by_user_id AS BookedByUserId,
+                   booking_start_utc AS BookingStartUtc,
+                   booking_end_utc AS BookingEndUtc,
+                   created_at_utc AS CreatedAtUtc,
+                   cancelled_at_utc AS CancelledAtUtc
+            FROM bookings
+            WHERE booking_id = @BookingId;
+            """,
+            new { BookingId = bookingId });
+    }
+
+    /// <summary>
+    /// Reads every persisted child field in ascending order so cancellation tests can prove audit rows and geometry survive.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier.</param>
+    /// <returns>Complete persisted child models in deterministic ascending slot order.</returns>
+    internal async Task<BookingSlot[]> GetPersistedSlotDetailsAsync(Guid bookingId)
     {
         await using var connection = await _dataSource.OpenConnectionAsync();
         var rows = await connection.QueryAsync<BookingSlot>(
             """
-            SELECT booking_slot_id AS BookingSlotId, cancelled_at_utc AS CancelledAtUtc
+            SELECT booking_slot_id AS BookingSlotId,
+                   booking_id AS BookingId,
+                   room_id AS RoomId,
+                   slot_date_utc AS SlotDateUtc,
+                   slot_start_utc AS SlotStartUtc,
+                   slot_end_utc AS SlotEndUtc,
+                   cancelled_at_utc AS CancelledAtUtc
             FROM booking_slots
             WHERE booking_id = @BookingId
             ORDER BY slot_start_utc ASC, slot_end_utc ASC, booking_slot_id ASC;
             """,
             new { BookingId = bookingId });
-        return rows.Select(row => (row.BookingSlotId, row.CancelledAtUtc)).ToArray();
+        return rows.ToArray();
     }
 
     /// <summary>
@@ -170,16 +209,8 @@ internal sealed class ListReadTestScope : IAsyncDisposable
     /// </summary>
     /// <param name="bookingId">Parent booking identifier.</param>
     /// <returns>The persisted parent cancellation timestamp, or null for an active parent.</returns>
-    internal async Task<DateTimeOffset?> GetParentCancellationAsync(Guid bookingId)
-    {
-        await using var connection = await _dataSource.OpenConnectionAsync();
-        var cancelledAtUtc = await connection.ExecuteScalarAsync<DateTime?>(
-            "SELECT cancelled_at_utc FROM bookings WHERE booking_id = @BookingId;",
-            new { BookingId = bookingId });
-        return cancelledAtUtc.HasValue
-            ? new DateTimeOffset(DateTime.SpecifyKind(cancelledAtUtc.Value, DateTimeKind.Utc))
-            : null;
-    }
+    internal async Task<DateTimeOffset?> GetParentCancellationAsync(Guid bookingId) =>
+        (await GetParentAsync(bookingId))?.CancelledAtUtc;
 
     /// <summary>
     /// Deletes only this scope's child rows, parents, rooms, and users after every scenario.

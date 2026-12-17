@@ -229,6 +229,23 @@ internal static class ApiResponseAssertions
     }
 
     /// <summary>
+    /// Extracts one parent booking ID from a BookingResponse JSON object.
+    /// </summary>
+    /// <param name="parent">Parent BookingResponse JSON object.</param>
+    /// <returns>The parent booking identifier.</returns>
+    internal static Guid Id(JsonElement parent) => parent.GetProperty("bookingId").GetGuid();
+
+    /// <summary>
+    /// Extracts child slot IDs in their actual response order from a BookingResponse JSON object.
+    /// </summary>
+    /// <param name="parent">Parent BookingResponse JSON object containing a slots array.</param>
+    /// <returns>Ordered child booking-slot identifiers.</returns>
+    internal static Guid[] SlotIds(JsonElement parent) =>
+        parent.GetProperty("slots").EnumerateArray()
+            .Select(slot => slot.GetProperty("bookingSlotId").GetGuid())
+            .ToArray();
+
+    /// <summary>
     /// Formats expected timestamps exactly as the locked compact trailing-Z JSON representation.
     /// </summary>
     /// <param name="value">UTC timestamp to format.</param>

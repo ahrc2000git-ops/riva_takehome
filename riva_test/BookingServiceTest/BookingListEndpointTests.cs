@@ -700,13 +700,6 @@ public sealed class BookingListEndpointTests : IAsyncLifetime
     private static Guid[] Ids(IEnumerable<JsonElement> parents) => parents.Select(Id).ToArray();
 
     /// <summary>
-    /// Extracts one parent booking ID.
-    /// </summary>
-    /// <param name="parent">Parent JSON object.</param>
-    /// <returns>The parent booking identifier.</returns>
-    private static Guid Id(JsonElement parent) => parent.GetProperty("bookingId").GetGuid();
-
-    /// <summary>
     /// Returns the three active booking list routes for a test room and user.
     /// </summary>
     /// <param name="roomId">Test-owned room identifier.</param>
@@ -719,12 +712,4 @@ public sealed class BookingListEndpointTests : IAsyncLifetime
         $"/v1/rooms/{roomId}/bookings",
         $"/v1/users/{userId}/bookings"
     ];
-
-    /// <summary>
-    /// Extracts child IDs without imposing an order on the response.
-    /// </summary>
-    /// <param name="parent">Parent JSON object containing a slots array.</param>
-    /// <returns>Child identifiers in actual response order.</returns>
-    private static Guid[] SlotIds(JsonElement parent) =>
-        parent.GetProperty("slots").EnumerateArray().Select(slot => slot.GetProperty("bookingSlotId").GetGuid()).ToArray();
 }

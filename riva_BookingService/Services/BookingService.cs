@@ -1,5 +1,5 @@
 // File: BookingService.cs
-// Orchestrates booking validation, reference checks, UTC slot creation, persistence, and shared response mapping.
+// Orchestrates booking creation, two-tier soft cancellation, reference checks, persistence, and shared response mapping.
 
 using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
@@ -132,10 +132,7 @@ public sealed class BookingService : IBookingService
     {
         try
         {
-            if (bookingId == Guid.Empty)
-            {
-                throw new BookingValidationException("Booking ID must be a non-empty GUID.");
-            }
+            EnsureNonEmptyGuid(bookingId, "Booking ID");
 
             var booking = await _bookingRepository.GetBookingAsync(bookingId, cancellationToken);
             if (booking is null)
@@ -350,6 +347,94 @@ public sealed class BookingService : IBookingService
     }
 
     /// <summary>
+    /// Rejects an empty parent ID, captures the clock once, and delegates the locked all-or-nothing cancellation transaction.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier supplied in the DELETE route.</param>
+    /// <param name="cancellationToken">Token propagated to the transactional repository operation.</param>
+    /// <returns>A task completing only after the parent and active-child cancellation has committed.</returns>
+    public async Task CancelBookingAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            EnsureNonEmptyGuid(bookingId, "Booking ID");
+
+            var nowUtc = _timeProvider.GetUtcNow();
+            await _bookingRepository.CancelBookingAsync(bookingId, nowUtc, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException
+            or EntityNotFoundException
+            or BookingConflictException)
+        {
+            _logger.LogWarning(
+                "Booking cancellation failed for {BookingId}: {Message}",
+                bookingId,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected failure cancelling booking {BookingId}.", bookingId);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Validates both route IDs before lookup, captures one instant, and delegates slot cancellation with atomic parent rollup.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier supplied in the DELETE route.</param>
+    /// <param name="slotId">Child booking-slot identifier supplied in the DELETE route.</param>
+    /// <param name="cancellationToken">Token propagated to the transactional repository operation.</param>
+    /// <returns>A task completing only after the slot cancellation and any last-slot parent rollup has committed.</returns>
+    public async Task CancelBookingSlotAsync(
+        Guid bookingId,
+        Guid slotId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            EnsureNonEmptyGuid(bookingId, "Booking ID");
+            EnsureNonEmptyGuid(slotId, "Booking slot ID");
+
+            var nowUtc = _timeProvider.GetUtcNow();
+            await _bookingRepository.CancelBookingSlotAsync(
+                bookingId,
+                slotId,
+                nowUtc,
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException
+            or EntityNotFoundException
+            or BookingConflictException)
+        {
+            _logger.LogWarning(
+                "Booking slot cancellation failed for booking {BookingId}, slot {SlotId}: {Message}",
+                bookingId,
+                slotId,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected failure cancelling booking slot {SlotId} for booking {BookingId}.",
+                slotId,
+                bookingId);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Shares reference orchestration, single-clock capture, joined retrieval, and direction-aware list mapping.
     /// </summary>
     /// <param name="filter">Fully syntax-validated list selection and optional references.</param>
@@ -395,6 +480,19 @@ public sealed class BookingService : IBookingService
             {
                 throw new EntityNotFoundException($"Active user '{userId.Value}' was not found.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Rejects an all-zero route identifier before any database lookup runs.
+    /// </summary>
+    /// <param name="id">Route GUID supplied by the caller.</param>
+    /// <param name="label">Human-readable identifier name for the validation detail.</param>
+    private static void EnsureNonEmptyGuid(Guid id, string label)
+    {
+        if (id == Guid.Empty)
+        {
+            throw new BookingValidationException($"{label} must be a non-empty GUID.");
         }
     }
 }

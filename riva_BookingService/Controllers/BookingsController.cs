@@ -1,5 +1,5 @@
 // File: BookingsController.cs
-// Exposes thin HTTP endpoints for booking creation, active/past lists, and unfiltered single-booking retrieval.
+// Exposes thin HTTP endpoints for booking creation, two-tier cancellation, active/past lists, and single-booking retrieval.
 
 using Microsoft.AspNetCore.Mvc;
 using RivaBookingService.Exceptions;
@@ -200,6 +200,92 @@ public sealed class BookingsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unexpected error handling GET /v1/bookings/{BookingId}.", id);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Delegates all-or-nothing soft cancellation of one upcoming parent and its active children, returning no response body.
+    /// </summary>
+    /// <param name="id">Parent booking identifier; malformed values are rejected by ApiController binding.</param>
+    /// <param name="cancellationToken">Request cancellation token propagated to the service.</param>
+    /// <returns>204 No Content after the cancellation transaction commits.</returns>
+    [HttpDelete("{id}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+    public async Task<IActionResult> CancelBookingAsync(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _bookingService.CancelBookingAsync(id, cancellationToken);
+            return NoContent();
+        }
+        catch (Exception ex) when (ex is BookingValidationException
+            or EntityNotFoundException
+            or BookingConflictException)
+        {
+            _logger.LogWarning("DELETE /v1/bookings/{BookingId} failed: {Message}", id, ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error handling DELETE /v1/bookings/{BookingId}.", id);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Delegates single-day soft cancellation and last-active-slot parent rollup without requiring caller identity.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier; malformed values are rejected by ApiController binding.</param>
+    /// <param name="slotId">Child booking-slot identifier; malformed values are rejected by ApiController binding.</param>
+    /// <param name="cancellationToken">Request cancellation token propagated to the service.</param>
+    /// <returns>204 No Content after the slot and any parent cancellation transaction commits.</returns>
+    [HttpDelete("{bookingId}/slots/{slotId}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, "application/problem+json")]
+    public async Task<IActionResult> CancelBookingSlotAsync(
+        [FromRoute] Guid bookingId,
+        [FromRoute] Guid slotId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _bookingService.CancelBookingSlotAsync(bookingId, slotId, cancellationToken);
+            return NoContent();
+        }
+        catch (Exception ex) when (ex is BookingValidationException
+            or EntityNotFoundException
+            or BookingConflictException)
+        {
+            _logger.LogWarning(
+                "DELETE /v1/bookings/{BookingId}/slots/{SlotId} failed: {Message}",
+                bookingId,
+                slotId,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected error handling DELETE /v1/bookings/{BookingId}/slots/{SlotId}.",
+                bookingId,
+                slotId);
             throw;
         }
     }

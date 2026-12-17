@@ -1,5 +1,5 @@
 // File: IBookingService.cs
-// Declares validated booking creation plus unfiltered single and filtered active/past list retrieval.
+// Declares validated booking creation, two-tier soft cancellation, and unfiltered single/filtered list retrieval.
 
 using RivaBookingService.Models.Dtos;
 
@@ -73,5 +73,27 @@ public interface IBookingService
         string? roomId,
         string? userId,
         string? date,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates a parent identifier and atomically soft-cancels one upcoming booking and all its active children.
+    /// </summary>
+    /// <param name="bookingId">Nonempty parent booking identifier.</param>
+    /// <param name="cancellationToken">Token used to cancel asynchronous work.</param>
+    /// <returns>A task that completes after the cancellation transaction commits.</returns>
+    Task CancelBookingAsync(
+        Guid bookingId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates both identifiers and atomically soft-cancels one unstarted child, rolling up its parent when appropriate.
+    /// </summary>
+    /// <param name="bookingId">Nonempty parent booking identifier.</param>
+    /// <param name="slotId">Nonempty child booking-slot identifier.</param>
+    /// <param name="cancellationToken">Token used to cancel asynchronous work.</param>
+    /// <returns>A task that completes after the cancellation and any parent rollup commit.</returns>
+    Task CancelBookingSlotAsync(
+        Guid bookingId,
+        Guid slotId,
         CancellationToken cancellationToken = default);
 }

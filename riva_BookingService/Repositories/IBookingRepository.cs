@@ -1,5 +1,5 @@
 // File: IBookingRepository.cs
-// Declares transactional booking persistence, conflict lookup, and joined single/list booking reads.
+// Declares transactional booking creation/cancellation, conflict lookup, and joined single/list booking reads.
 
 using RivaBookingService.Models;
 
@@ -38,6 +38,32 @@ public interface IBookingRepository
     /// <returns>Grouped parents containing only matching non-cancelled child slots.</returns>
     Task<IReadOnlyList<BookingReadModel>> GetBookingListAsync(
         BookingListFilter filter,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Locks, validates, and soft-cancels an upcoming parent and every still-active child in one transaction.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier to lock and cancel.</param>
+    /// <param name="nowUtc">Single service-captured instant used for validation and every cancellation timestamp.</param>
+    /// <param name="cancellationToken">Token used to cancel database operations.</param>
+    /// <returns>A task completing after commit, or throwing the appropriate domain validation, lookup, or conflict error.</returns>
+    Task CancelBookingAsync(
+        Guid bookingId,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Locks a parent, validates and soft-cancels one of its unstarted children, and rolls up the last active child atomically.
+    /// </summary>
+    /// <param name="bookingId">Parent booking identifier that must own the target slot.</param>
+    /// <param name="slotId">Child booking-slot identifier to cancel.</param>
+    /// <param name="nowUtc">Single service-captured instant used for validation and all cancellation timestamps.</param>
+    /// <param name="cancellationToken">Token used to cancel database operations.</param>
+    /// <returns>A task completing after commit, or throwing the appropriate domain validation, lookup, or conflict error.</returns>
+    Task CancelBookingSlotAsync(
+        Guid bookingId,
+        Guid slotId,
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default);
 }
