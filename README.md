@@ -48,7 +48,7 @@ The following reset is **destructive to the disposable local Compose data only**
 docker compose down -v && docker compose up -d --wait
 ```
 
-The reviewer-oriented execution record, including cold start, restart, HTTP, error/privacy, and concurrency checks, is in [docs/E2E-Verification.md](docs/E2E-Verification.md).
+The reviewer-oriented live execution record, including cold start, restart, seeded single-day/few-hours/midnight-crossing/multi-day verification, all 10 routes, error/privacy checks, and live 100-request concurrency checks, is in [docs/E2E-Verification.md](docs/E2E-Verification.md), backed by the reusable E2E booking seed script in [riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql](riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql).
 
 ## Seed Data and Scope
 
