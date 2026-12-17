@@ -333,8 +333,9 @@ Synchronize parallel HTTP requests (`Task.WhenAll` with `TaskCompletionSource` /
 - `AGENTS.md` — `.NET 10`, SOLID, and DRY engineering guardrails
 
 ## Expected Outcome
-- All 6 concurrency scenarios pass deterministically across repeated `dotnet test` runs with zero flakiness and zero `500` errors.
-- Direct PostgreSQL state assertions confirm exact active row counts, zero orphaned/partial `booking_slots`, and preserved `cancelled_at_utc` timestamps after every race.
+- All 12 concurrency and load scenarios (Races 1–12) pass deterministically across repeated `dotnet test` runs with zero flakiness, zero deadlocks (`40P01`), zero pool-starvation timeouts, and zero `500` errors.
+- Direct PostgreSQL state assertions confirm exact active/cancelled row counts, zero orphaned/partial `booking_slots`, zero overlapping active slots, and preserved `cancelled_at_utc` timestamps after every race.
+- Any production concurrency or connection-pool defects surfaced under load (such as `CreateBookingAsync` holding a connection while `GetConflictingSlotsAsync` opens a second connection, or pool sizing against PostgreSQL `max_connections`) are cleanly hardened.
 
 ## Edge Cases & Required Tests (`riva_test/BookingServiceTest/ConcurrencyTests.cs`)
 1. **Race 1 — Same room, simultaneous overlapping single-day bookings:** Two concurrent `POST /v1/bookings` for overlapping times on the same room → **exact 1 × `201 Created`, 1 × `409 Conflict`** (citing occupied window, zero user info), and exactly 1 active booking + 1 active slot in Postgres.
@@ -343,6 +344,12 @@ Synchronize parallel HTTP requests (`Task.WhenAll` with `TaskCompletionSource` /
 4. **Race 4 — Same room, simultaneous adjacent slots:** Two concurrent `POST /v1/bookings` for `10:00–11:00Z` and `11:00–12:00Z` on the same room → **both `201 Created`**.
 5. **Race 5 — Simultaneous duplicate full-booking cancellations:** Two concurrent `DELETE /v1/bookings/{id}` on the same upcoming booking → **1 × `204 No Content`, 1 × `409 Conflict`**, zero `500` errors, and original `cancelled_at_utc` is never overwritten.
 6. **Race 6 — Simultaneous duplicate last-slot cancellations:** Two concurrent `DELETE /v1/bookings/{id}/slots/{slotId}` on the last active slot → **1 × `204 No Content`, 1 × `409 Conflict`**, zero `500` errors, and parent `bookings.cancelled_at_utc` is cleanly set once.
+7. **Race 7 — 100-request overlapping load burst on one room:** 100 barrier-synchronized `POST /v1/bookings` on the same room with overlapping time windows (mix of identical and staggered overlaps across different seeded users) → **exact 1 × `201 Created`, 99 × `409 Conflict`** (every `409` citing occupied window with zero user identity), **0 × `500`**, and exact 1 active booking + 1 active slot in Postgres.
+8. **Race 8 — 100-request multi-room contention burst (20 × 5 rooms):** 100 barrier-synchronized `POST /v1/bookings` targeting the exact same time window spread evenly across all 5 seeded superhero rooms (20 per room) → **exact 5 × `201 Created` (1 per room), 95 × `409 Conflict`, 0 × `500`**, proving room-scoped isolation under full 100-request burst load.
+9. **Race 9 — Staggered multi-day chain burst (deadlock & atomicity stress):** 20–30 barrier-synchronized multi-day `POST /v1/bookings` on one room with staggered overlapping spans (`Day 1→3`, `Day 2→4`, `Day 1→4`, `Day 2→2`, `Day 3→5`) → **0 × `500`** (zero PostgreSQL `40P01` deadlocks), **0 orphaned parent rows or partial `booking_slots`**, and direct SQL verifies zero overlapping active slots among all `201` winners.
+10. **Race 10 — Full-booking `DELETE` vs. single-slot `DELETE` cross-tier race:** On an upcoming 3-day booking, fire `DELETE /v1/bookings/{id}` and `DELETE /v1/bookings/{id}/slots/{day2SlotId}` simultaneously → either `(204, 409)` or `(204, 204)`, **never `500`**, parent and all child slots end up cancelled in Postgres, and an earlier slot's `cancelled_at_utc` is never overwritten.
+11. **Race 11 — Concurrent cancel-and-rebook wave (`DELETE` racing 20 overlapping `POST`s):** Existing upcoming booking occupies `10:00–11:00Z`; fire `DELETE /v1/bookings/{existingId}` and 20 competing `POST /v1/bookings` for `10:00–11:00Z` simultaneously → `DELETE` returns `204`, **at most 1 `POST` returns `201`**, all remaining `POST`s return `409` (privacy-safe, zero user identity), **0 × `500`**, and Postgres contains at most 1 active booking for that window.
+12. **Race 12 — Cancellation retry storm + concurrent reads:** Fire 25 simultaneous duplicate `DELETE /v1/bookings/{id}` (and/or last-slot `DELETE`s) alongside concurrent `GET /v1/bookings?date=` reads → **exact 1 × `204`, 24 × `409`, 0 × `500`**, every `GET` returns `200` with a consistent snapshot (zero torn multi-day state), and `cancelled_at_utc` is written once and never modified by losing `DELETE`s.
 
 ---
 
