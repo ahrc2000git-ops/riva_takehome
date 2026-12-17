@@ -17,6 +17,7 @@
 | 6 | [RIVA-6] Two-Tier Cancellation: Full Booking (DELETE /v1/bookings/{id}) & Single-Day Slot (DELETE /v1/bookings/{bookingId}/slots/{slotId}) | `1k5uf05r275` | https://app.clickup.com/t/1k5uf05r275 |
 | 7 | [RIVA-7] Concurrency & Race-Condition Integration Test Suite | `1k5uf05r276` | https://app.clickup.com/t/1k5uf05r276 |
 | 8 | [RIVA-8] Backend End-to-End Verification & README Backend Documentation | `1k5uf05r277` | https://app.clickup.com/t/1k5uf05r277 |
+| 9 | [RIVA-9] Follow-Up Refactor: Result<T> Pattern for Expected Domain Errors (400/404/409) & Deduplicated Logging | *(pending)* | — |
 
 ## Running Tasks Through the Harness
 
@@ -378,5 +379,18 @@ Perform a complete end-to-end verification of the backend service against local 
 1. **Cold start + restart smoke test:** Start the API twice against a fresh Docker Compose PostgreSQL volume and verify `GET /v1/rooms` returns 5 rooms and `GET /v1/users` returns 15 users both times.
 2. **Live HTTP walkthrough across all 10 `/v1` routes:** Verify `200`, `201` + `Location` dereference, `204` (both parent cancel and single-slot cancel), `400` (`+00:00`, off-grid `:07`, `< 15 min`, `> 14 days`, past booking), `404` (unknown room/user/booking), and `409` (verifying `conflicts` array present and booker name/ID absent).
 3. **Documentation accuracy check:** Verify every command in `README.md` executes cleanly and all relative links to `docs/` resolve to real files.
+
+---
+
+# [RIVA-9] Follow-Up Refactor: Result<T> Pattern for Expected Domain Errors (400/404/409) & Deduplicated Logging
+
+## Description
+Refactor expected domain outcomes (validation `400`, missing/inactive references `404`, and occupancy/already-cancelled `409`) across services and controllers from control-flow exceptions to an explicit typed `Result<T>` pattern, reserving exceptions and `GlobalExceptionHandler` strictly for unexpected server faults (`500`). Also eliminate duplicate warning logs across Service, Controller, and `GlobalExceptionHandler` so each failure is logged once with full context.
+
+## Expected Outcome
+- Services return typed `Result<T>` values (e.g., `Success`, `ValidationError`, `NotFound`, `Conflict`) for all expected business/client errors instead of throwing `BookingValidationException` / `EntityNotFoundException` / `BookingConflictException` during normal control flow.
+- Controllers translate `Result<T>` outcomes via a single shared `ProblemDetails` helper into identical RFC 7807 `400`/`404`/`409` responses (preserving exact HTTP contracts and all existing tests).
+- Unexpected infrastructure or runtime failures remain wrapped in `try/catch` and handled gracefully by `GlobalExceptionHandler` as sanitized `500 ProblemDetails`, logged once.
+- `AGENTS.md` updated to document the finalized `Result<T>` + `GlobalExceptionHandler` boundary.
 
 ---

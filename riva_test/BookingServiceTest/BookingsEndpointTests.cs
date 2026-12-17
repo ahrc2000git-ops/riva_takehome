@@ -1020,14 +1020,6 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Formats an expected timestamp exactly as the locked compact trailing-Z JSON contract.
-    /// </summary>
-    /// <param name="value">UTC timestamp to format.</param>
-    /// <returns>A timestamp string with seconds and uppercase Z.</returns>
-    private static string FormatUtc(DateTimeOffset value) =>
-        value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
-
-    /// <summary>
     /// Produces a unique persisted display name for a test-owned room.
     /// </summary>
     /// <param name="roomId">Test-owned room ID.</param>

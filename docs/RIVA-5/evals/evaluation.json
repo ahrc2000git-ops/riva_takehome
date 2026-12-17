@@ -1,0 +1,36 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "1. Endpoint Coverage, Filters, and Empty Results \u2014 20/20",
+      "passed": true,
+      "evidence": "Independently exercised all four routes over raw HTTP against real PostgreSQL. Verified unpaginated parent arrays, optional and AND-combined filters, room/user isolation, slot_date_utc start/middle/end selection, exclusive-midnight behavior, parent grouping, exact matching child subsets, and 200 [] for valid no-match requests. Source applies all filters before grouping in BookingRepository.GetBookingListAsync."
+    },
+    {
+      "criterion": "2. Temporal Partitioning, Cancellation, and Clock Correctness \u2014 20/20",
+      "passed": true,
+      "evidence": "BookingRepository.cs defensively requires b.cancelled_at_utc IS NULL and s.cancelled_at_utc IS NULL, then applies s.slot_end_utc > @NowUtc or <= @NowUtc. BookingService.cs captures one TimeProvider.GetUtcNow() per list request and passes it to both SQL and mapping; no database/system wall-clock calls exist in list operations. The 196-test suite verifies exact-now, started/upcoming, mid-span disjoint partitioning, trailing cancellation, and domain-valid full/partial cancellation fixtures. Independent HTTP and direct-SQL checks also confirmed cancelled rows remain persisted but excluded."
+    },
+    {
+      "criterion": "3. Response Fidelity, Lifecycle, Ordering, and GET-by-ID Preservation \u2014 15/15",
+      "passed": true,
+      "evidence": "Raw JSON checks confirmed the exact locked parent/child property sets, persisted IDs/names/timestamps, original parent spans, and independent InProgress-parent/Past-child mapping. SQL and BookingResponseMapper.cs implement active ascending and past descending parent/child ordering with deterministic ID tie-breakers. Independent GET-by-ID checks returned all mid-span and cancelled children in ascending order without list filtering; existing 400/404 regression tests remain green."
+    },
+    {
+      "criterion": "4. Validation, References, and ProblemDetails \u2014 15/15",
+      "passed": true,
+      "evidence": "BookingListInputValidator.cs centrally distinguishes omitted from explicitly empty values, enforces exact invariant YYYY-MM-DD grammar/calendar validity, and rejects malformed or Guid.Empty identifiers. BookingService.ValidateListReferencesAsync reuses RoomExistsAsync and GetActiveUserAsync before list retrieval. Independent requests verified 400/404 application/problem+json responses with detail and path instance across all applicable routes, including unknown/inactive references under combined past filters."
+    },
+    {
+      "criterion": "5. Architecture, DRY, and Full Repository-Convention Audit \u2014 15/15",
+      "passed": true,
+      "evidence": "Audited git status, the complete tracked diff, and every untracked file. Controllers bind/delegate/log; services orchestrate validation/references; repositories own parameterized snake_case SQL. All four reads share SelectBookingListSql, BookingListRow, BookingReadModelGrouper, and BookingResponseMapper with one joined query and no N+1 reads. DI lifetimes, qualified aliases, try/catch logging, cancellation propagation, throw;, one-class-per-file, file/method comments, and shared fixture/helper reuse comply with AGENTS.md. git diff --check passed; no unrelated or scope-expanding edits were found."
+    },
+    {
+      "criterion": "6. OpenAPI, Build Health, and Substantive Verification \u2014 15/15",
+      "passed": true,
+      "evidence": "dotnet build RivaBooking.sln --nologo succeeded with zero warnings/errors. dotnet test RivaBooking.sln --nologo --no-build passed 196/196 tests with zero failures/skips against real PostgreSQL. Independent raw HTTP/OpenAPI holdout assertions passed beyond the submitted suite. Swagger contains all four paths, exact parameters/formats, array-of-BookingResponse 200 schemas with nested slots, and 400/404 ProblemDetails contracts. RIVA-5 tests use the existing shared fixture, fixed InitialUtc, parameterized direct-SQL setup, domain-valid cancellation, and no second factory or clock mutation."
+    }
+  ]
+}

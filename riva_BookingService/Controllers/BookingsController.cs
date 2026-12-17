@@ -1,8 +1,9 @@
 // File: BookingsController.cs
-// Exposes thin HTTP endpoints for booking creation and unfiltered single-booking retrieval.
+// Exposes thin HTTP endpoints for booking creation, active/past lists, and unfiltered single-booking retrieval.
 
 using Microsoft.AspNetCore.Mvc;
 using RivaBookingService.Exceptions;
+using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using RivaBookingService.Services;
 
@@ -24,6 +25,103 @@ public sealed class BookingsController : ControllerBase
     {
         _bookingService = bookingService ?? throw new ArgumentNullException(nameof(bookingService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    /// <summary>
+    /// Binds raw optional date and room filters and returns the service-produced all-rooms active bookings.
+    /// </summary>
+    /// <param name="date">Optional occupied UTC date; raw binding preserves explicit empty values for strict validation.</param>
+    /// <param name="roomId">Optional room GUID; raw binding preserves malformed and empty values for domain errors.</param>
+    /// <param name="cancellationToken">Request cancellation token propagated to the service.</param>
+    /// <returns>An unpaginated ascending BookingResponse array.</returns>
+    [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<BookingResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IReadOnlyList<BookingResponse>> GetActiveBookingsAsync(
+        [FromQuery] string? date = null,
+        [FromQuery] string? roomId = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
+            roomId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(roomId));
+            return await _bookingService.GetActiveBookingsAsync(date, roomId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
+        {
+            _logger.LogWarning(
+                "GET /v1/bookings failed for room {RoomId}, date {Date}: {Message}",
+                roomId,
+                date,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected error handling GET /v1/bookings for room {RoomId}, date {Date}.",
+                roomId,
+                date);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Binds all raw optional past filters and returns the service-produced descending historical slot list.
+    /// </summary>
+    /// <param name="roomId">Optional room GUID filter.</param>
+    /// <param name="userId">Optional active-user GUID filter.</param>
+    /// <param name="date">Optional occupied UTC date filter.</param>
+    /// <param name="cancellationToken">Request cancellation token propagated to the service.</param>
+    /// <returns>An unpaginated descending BookingResponse array.</returns>
+    [HttpGet("past")]
+    [ProducesResponseType(typeof(IReadOnlyList<BookingResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IReadOnlyList<BookingResponse>> GetPastBookingsAsync(
+        [FromQuery] string? roomId = null,
+        [FromQuery] string? userId = null,
+        [FromQuery] string? date = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            roomId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(roomId));
+            userId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(userId));
+            date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
+            return await _bookingService.GetPastBookingsAsync(roomId, userId, date, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
+        {
+            _logger.LogWarning(
+                "GET /v1/bookings/past failed for room {RoomId}, user {UserId}, date {Date}: {Message}",
+                roomId,
+                userId,
+                date,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected error handling GET /v1/bookings/past for room {RoomId}, user {UserId}, date {Date}.",
+                roomId,
+                userId,
+                date);
+            throw;
+        }
     }
 
     /// <summary>
@@ -73,7 +171,7 @@ public sealed class BookingsController : ControllerBase
     }
 
     /// <summary>
-    /// Binds one route GUID and returns its complete booking without schedule or cancellation filtering.
+    /// Binds one route GUID and returns its complete booking without active/past, date, or cancellation filtering.
     /// </summary>
     /// <param name="id">Parent booking identifier; malformed values are rejected by ApiController binding.</param>
     /// <param name="cancellationToken">Request cancellation token propagated to the service.</param>

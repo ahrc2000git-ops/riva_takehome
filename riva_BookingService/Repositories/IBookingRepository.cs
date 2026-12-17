@@ -1,5 +1,5 @@
 // File: IBookingRepository.cs
-// Declares transactional booking persistence, conflict lookup, and joined single-booking reads.
+// Declares transactional booking persistence, conflict lookup, and joined single/list booking reads.
 
 using RivaBookingService.Models;
 
@@ -27,5 +27,17 @@ public interface IBookingRepository
     /// <returns>The complete joined booking read model, or null when the parent does not exist.</returns>
     Task<BookingReadModel?> GetBookingAsync(
         Guid bookingId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves one joined, filtered, and deterministically ordered parent/slot result for an active or past list view.
+    /// </summary>
+    /// <param name="filter">Validated slot-view and optional room, user, and occupied-UTC-date predicates.</param>
+    /// <param name="nowUtc">Single request UTC instant used for the exact active/past SQL boundary.</param>
+    /// <param name="cancellationToken">Token used to cancel the database operation.</param>
+    /// <returns>Grouped parents containing only matching non-cancelled child slots.</returns>
+    Task<IReadOnlyList<BookingReadModel>> GetBookingListAsync(
+        BookingListFilter filter,
+        DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default);
 }

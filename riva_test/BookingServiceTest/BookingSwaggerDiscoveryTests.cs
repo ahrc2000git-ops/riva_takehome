@@ -73,21 +73,4 @@ public sealed class BookingSwaggerDiscoveryTests : IDisposable
     /// Disposes this test's client without disposing the collection-shared host.
     /// </summary>
     public void Dispose() => _client.Dispose();
-
-    /// <summary>
-    /// Asserts the complete BookingResponse schema and its nested ordered-slot item contract.
-    /// </summary>
-    /// <param name="root">OpenAPI document root.</param>
-    /// <param name="schema">Concrete BookingResponse schema.</param>
-    private static void AssertBookingResponseSchema(JsonElement root, JsonElement schema)
-    {
-        AssertSchemaProperties(
-            schema,
-            "bookingId", "roomId", "roomName", "bookedByUserId", "bookedByUserName",
-            "startUtc", "endUtc", "createdAtUtc", "status", "slots");
-        var slots = schema.GetProperty("properties").GetProperty("slots");
-        Assert.Equal("array", slots.GetProperty("type").GetString());
-        var slotSchema = ResolveSchema(root, slots.GetProperty("items"));
-        AssertSchemaProperties(slotSchema, "bookingSlotId", "dateUtc", "startUtc", "endUtc", "status");
-    }
 }

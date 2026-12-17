@@ -77,6 +77,35 @@ internal static class OpenApiTestAssertions
     }
 
     /// <summary>
+    /// Asserts an OpenAPI object schema exposes the exact locked camelCase property set with no missing or extra fields.
+    /// </summary>
+    /// <param name="schema">Concrete resolved object schema.</param>
+    /// <param name="expectedNames">Exact required camelCase property names.</param>
+    internal static void AssertExactSchemaProperties(JsonElement schema, params string[] expectedNames)
+    {
+        Assert.Equal(
+            expectedNames.Order(StringComparer.Ordinal),
+            schema.GetProperty("properties").EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Asserts the complete BookingResponse schema and its nested BookingSlotResponse item contract.
+    /// </summary>
+    /// <param name="root">OpenAPI document root.</param>
+    /// <param name="schema">Concrete BookingResponse schema.</param>
+    internal static void AssertBookingResponseSchema(JsonElement root, JsonElement schema)
+    {
+        AssertExactSchemaProperties(
+            schema,
+            "bookingId", "roomId", "roomName", "bookedByUserId", "bookedByUserName",
+            "startUtc", "endUtc", "createdAtUtc", "status", "slots");
+        var slotsSchema = schema.GetProperty("properties").GetProperty("slots");
+        Assert.Equal("array", slotsSchema.GetProperty("type").GetString());
+        var slotSchema = ResolveSchema(root, slotsSchema.GetProperty("items"));
+        AssertExactSchemaProperties(slotSchema, "bookingSlotId", "dateUtc", "startUtc", "endUtc", "status");
+    }
+
+    /// <summary>
     /// Asserts the standard RFC 7807 ProblemDetails properties exist on a resolved error schema.
     /// </summary>
     /// <param name="schema">Concrete ProblemDetails schema.</param>

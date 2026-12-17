@@ -1,8 +1,9 @@
 // File: RoomsController.cs
-// Exposes the thin HTTP binding, logging, and delegation layer for paginated room lookup requests.
+// Exposes thin HTTP endpoints for paginated room lookup and room-scoped active bookings.
 
 using Microsoft.AspNetCore.Mvc;
 using RivaBookingService.Exceptions;
+using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using RivaBookingService.Services;
 
@@ -13,17 +14,68 @@ namespace RivaBookingService.Controllers;
 public sealed class RoomsController : ControllerBase
 {
     private readonly IRoomService _roomService;
+    private readonly IBookingService _bookingService;
     private readonly ILogger<RoomsController> _logger;
 
     /// <summary>
-    /// Creates a rooms controller that delegates pagination and business rules to its service.
+    /// Creates a rooms controller that delegates room-page and room-scoped booking operations to its services.
     /// </summary>
     /// <param name="roomService">Scoped service responsible for room-page retrieval and validation.</param>
+    /// <param name="bookingService">Scoped service responsible for room-scoped active booking lists.</param>
     /// <param name="logger">Structured logger for request-level error and warning diagnostics.</param>
-    public RoomsController(IRoomService roomService, ILogger<RoomsController> logger)
+    public RoomsController(
+        IRoomService roomService,
+        IBookingService bookingService,
+        ILogger<RoomsController> logger)
     {
         _roomService = roomService ?? throw new ArgumentNullException(nameof(roomService));
+        _bookingService = bookingService ?? throw new ArgumentNullException(nameof(bookingService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    /// <summary>
+    /// Binds a raw route room ID and optional occupied UTC date, then delegates room-scoped active booking retrieval.
+    /// </summary>
+    /// <param name="id">Required room route GUID, retained as text for consistent strict validation.</param>
+    /// <param name="date">Optional exact YYYY-MM-DD occupied UTC date.</param>
+    /// <param name="cancellationToken">Request cancellation token propagated to the service.</param>
+    /// <returns>An unpaginated ascending BookingResponse array for the existing room.</returns>
+    [HttpGet("{id}/bookings")]
+    [ProducesResponseType(typeof(IReadOnlyList<BookingResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IReadOnlyList<BookingResponse>> GetRoomBookingsAsync(
+        [FromRoute] string id,
+        [FromQuery] string? date = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
+            return await _bookingService.GetActiveRoomBookingsAsync(id, date, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
+        {
+            _logger.LogWarning(
+                "GET /v1/rooms/{RoomId}/bookings failed for date {Date}: {Message}",
+                id,
+                date,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected error handling GET /v1/rooms/{RoomId}/bookings for date {Date}.",
+                id,
+                date);
+            throw;
+        }
     }
 
     /// <summary>

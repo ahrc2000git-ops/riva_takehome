@@ -1,6 +1,7 @@
 // File: BookingRepository.cs
-// Persists parent bookings and ordered daily slots atomically and translates PostgreSQL occupancy/reference violations.
+// Persists bookings atomically and executes shared joined single/list reads with explicit PostgreSQL SQL.
 
+using System.Text;
 using Dapper;
 using Npgsql;
 using RivaBookingService.Infrastructure;
@@ -20,8 +21,7 @@ public sealed class BookingRepository : IBookingRepository
             cancelled_at_utc AS "CancelledAtUtc"
         """;
 
-    private const string SelectBookingSql = """
-        SELECT
+    private const string JoinedBookingColumns = """
             b.booking_id AS "BookingId",
             b.room_id AS "RoomId",
             r.room_name AS "RoomName",
@@ -31,10 +31,33 @@ public sealed class BookingRepository : IBookingRepository
             b.booking_end_utc AS "BookingEndUtc",
             b.created_at_utc AS "CreatedAtUtc",
             b.cancelled_at_utc AS "CancelledAtUtc"
+        """;
+
+    private const string JoinedBookingFromClause = """
         FROM bookings AS b
         INNER JOIN rooms AS r ON r.room_id = b.room_id
         INNER JOIN users AS u ON u.user_id = b.booked_by_user_id
+        """;
+
+    private const string SelectBookingSql = $"""
+        SELECT
+        {JoinedBookingColumns}
+        {JoinedBookingFromClause}
         WHERE b.booking_id = @BookingId;
+        """;
+
+    private const string SelectBookingListSql = $"""
+        SELECT
+        {JoinedBookingColumns},
+            s.booking_slot_id AS "BookingSlotId",
+            s.slot_date_utc AS "SlotDateUtc",
+            s.slot_start_utc AS "SlotStartUtc",
+            s.slot_end_utc AS "SlotEndUtc",
+            s.cancelled_at_utc AS "SlotCancelledAtUtc"
+        {JoinedBookingFromClause}
+        INNER JOIN booking_slots AS s ON s.booking_id = b.booking_id
+        WHERE b.cancelled_at_utc IS NULL
+          AND s.cancelled_at_utc IS NULL
         """;
 
     private const string SelectBookingSlotsSql = $"""
@@ -196,6 +219,60 @@ public sealed class BookingRepository : IBookingRepository
             CancelledAtUtc = booking.CancelledAtUtc,
             Slots = slots.ToArray()
         };
+    }
+
+    /// <summary>
+    /// Executes one parameterized joined query, applies all view/filter predicates in SQL, and groups matching rows.
+    /// </summary>
+    /// <param name="filter">Validated active/past selection and optional room, user, and UTC slot-date predicates.</param>
+    /// <param name="nowUtc">Single injected request instant used by the exact slot-end comparison.</param>
+    /// <param name="cancellationToken">Token propagated to the joined database query.</param>
+    /// <returns>Ordered parent read models with no N+1 child queries and no parents lacking matching slots.</returns>
+    public async Task<IReadOnlyList<BookingReadModel>> GetBookingListAsync(
+        BookingListFilter filter,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+
+        var sql = new StringBuilder();
+        sql.AppendLine(SelectBookingListSql);
+        sql.AppendLine(filter.View == BookingListView.Active
+            ? "  AND s.slot_end_utc > @NowUtc"
+            : "  AND s.slot_end_utc <= @NowUtc");
+
+        var parameters = new DynamicParameters();
+        parameters.Add("NowUtc", nowUtc);
+
+        if (filter.RoomId.HasValue)
+        {
+            sql.AppendLine("  AND b.room_id = @RoomId");
+            parameters.Add("RoomId", filter.RoomId.Value);
+        }
+
+        if (filter.UserId.HasValue)
+        {
+            sql.AppendLine("  AND b.booked_by_user_id = @UserId");
+            parameters.Add("UserId", filter.UserId.Value);
+        }
+
+        if (filter.DateUtc.HasValue)
+        {
+            sql.AppendLine("  AND s.slot_date_utc = @DateUtc");
+            parameters.Add("DateUtc", filter.DateUtc.Value, System.Data.DbType.Date);
+        }
+
+        var direction = filter.View == BookingListView.Active ? "ASC" : "DESC";
+        sql.AppendLine($"ORDER BY b.booking_start_utc {direction}, b.booking_id {direction},");
+        sql.AppendLine($"         s.slot_start_utc {direction}, s.slot_end_utc {direction}, s.booking_slot_id {direction};");
+
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        var rows = await connection.QueryAsync<BookingListRow>(new CommandDefinition(
+            sql.ToString(),
+            parameters,
+            cancellationToken: cancellationToken));
+
+        return BookingReadModelGrouper.Group(rows);
     }
 
     /// <summary>

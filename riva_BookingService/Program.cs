@@ -34,6 +34,7 @@ builder.Services.AddSwaggerGen(options =>
         Version = "v1",
         Description = "Meeting room booking service with multi-day daily-slot splitting and PostgreSQL GiST overlap prevention."
     });
+    options.OperationFilter<ListReadOpenApiOperationFilter>();
 });
 
 builder.Services.AddSingleton<NpgsqlDataSource>(_ => NpgsqlDataSource.Create(connectionString));

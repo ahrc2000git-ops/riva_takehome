@@ -60,18 +60,7 @@ public sealed class BookingService : IBookingService
         try
         {
             _bookingValidator.Validate(request);
-
-            if (!await _roomRepository.RoomExistsAsync(request.RoomId, cancellationToken))
-            {
-                throw new EntityNotFoundException($"Room '{request.RoomId}' was not found.");
-            }
-
-            var user = await _userRepository.GetActiveUserAsync(request.UserId, cancellationToken);
-            if (user is null)
-            {
-                throw new EntityNotFoundException(
-                    $"Active user '{request.UserId}' was not found.");
-            }
+            await EnsureReferencesExistAsync(request.RoomId, request.UserId, cancellationToken);
 
             var booking = new Booking
             {
@@ -172,6 +161,240 @@ public sealed class BookingService : IBookingService
         {
             _logger.LogError(ex, "Unexpected failure retrieving booking {BookingId}.", bookingId);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Parses both optional all-room filters before checking the room and retrieving the ascending active list.
+    /// </summary>
+    /// <param name="date">Optional raw occupied UTC date.</param>
+    /// <param name="roomId">Optional raw room reference, including explicitly empty invalid input.</param>
+    /// <param name="cancellationToken">Token propagated to reference checks and the joined list query.</param>
+    /// <returns>The all-rooms active response array.</returns>
+    public async Task<IReadOnlyList<BookingResponse>> GetActiveBookingsAsync(
+        string? date,
+        string? roomId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var filter = new BookingListFilter
+            {
+                View = BookingListView.Active,
+                RoomId = BookingListInputValidator.ParseOptionalGuid(roomId, "roomId"),
+                DateUtc = BookingListInputValidator.ParseOptionalDate(date)
+            };
+
+            return await GetBookingListAsync(filter, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
+        {
+            _logger.LogWarning(
+                "Active booking list failed for room {RoomId}, date {Date}: {Message}",
+                roomId,
+                date,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected failure retrieving active bookings for room {RoomId}, date {Date}.",
+                roomId,
+                date);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Validates the route room and optional date, then returns that room's ascending active list.
+    /// </summary>
+    /// <param name="roomId">Raw required room route identifier.</param>
+    /// <param name="date">Optional raw occupied UTC date.</param>
+    /// <param name="cancellationToken">Token propagated through validation and retrieval.</param>
+    /// <returns>The room-scoped active response array.</returns>
+    public async Task<IReadOnlyList<BookingResponse>> GetActiveRoomBookingsAsync(
+        string roomId,
+        string? date,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var filter = new BookingListFilter
+            {
+                View = BookingListView.Active,
+                RoomId = BookingListInputValidator.ParseRequiredGuid(roomId, "id"),
+                DateUtc = BookingListInputValidator.ParseOptionalDate(date)
+            };
+
+            return await GetBookingListAsync(filter, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
+        {
+            _logger.LogWarning(
+                "Room booking list failed for room {RoomId}, date {Date}: {Message}",
+                roomId,
+                date,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected failure retrieving bookings for room {RoomId}, date {Date}.",
+                roomId,
+                date);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Validates an active route user and returns only that user's ascending active slots across every room.
+    /// </summary>
+    /// <param name="userId">Raw required user route identifier.</param>
+    /// <param name="cancellationToken">Token propagated through validation and retrieval.</param>
+    /// <returns>The user-scoped active response array.</returns>
+    public async Task<IReadOnlyList<BookingResponse>> GetActiveUserBookingsAsync(
+        string userId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var filter = new BookingListFilter
+            {
+                View = BookingListView.Active,
+                UserId = BookingListInputValidator.ParseRequiredGuid(userId, "userId")
+            };
+
+            return await GetBookingListAsync(filter, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
+        {
+            _logger.LogWarning(
+                "User booking list failed for user {UserId}: {Message}",
+                userId,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected failure retrieving bookings for user {UserId}.", userId);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Parses every supplied past-filter input before checking both references and retrieving the descending list.
+    /// </summary>
+    /// <param name="roomId">Optional raw room reference.</param>
+    /// <param name="userId">Optional raw active-user reference.</param>
+    /// <param name="date">Optional raw occupied UTC date.</param>
+    /// <param name="cancellationToken">Token propagated through all lookups and retrieval.</param>
+    /// <returns>The AND-filtered past response array.</returns>
+    public async Task<IReadOnlyList<BookingResponse>> GetPastBookingsAsync(
+        string? roomId,
+        string? userId,
+        string? date,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var filter = new BookingListFilter
+            {
+                View = BookingListView.Past,
+                RoomId = BookingListInputValidator.ParseOptionalGuid(roomId, "roomId"),
+                UserId = BookingListInputValidator.ParseOptionalGuid(userId, "userId"),
+                DateUtc = BookingListInputValidator.ParseOptionalDate(date)
+            };
+
+            return await GetBookingListAsync(filter, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
+        {
+            _logger.LogWarning(
+                "Past booking list failed for room {RoomId}, user {UserId}, date {Date}: {Message}",
+                roomId,
+                userId,
+                date,
+                ex.Message);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected failure retrieving past bookings for room {RoomId}, user {UserId}, date {Date}.",
+                roomId,
+                userId,
+                date);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Shares reference orchestration, single-clock capture, joined retrieval, and direction-aware list mapping.
+    /// </summary>
+    /// <param name="filter">Fully syntax-validated list selection and optional references.</param>
+    /// <param name="cancellationToken">Token propagated to reference lookups and the joined list query.</param>
+    /// <returns>Mapped parents with original spans and one consistent lifecycle instant.</returns>
+    private async Task<IReadOnlyList<BookingResponse>> GetBookingListAsync(
+        BookingListFilter filter,
+        CancellationToken cancellationToken)
+    {
+        await EnsureReferencesExistAsync(filter.RoomId, filter.UserId, cancellationToken);
+
+        var nowUtc = _timeProvider.GetUtcNow();
+        var bookings = await _bookingRepository.GetBookingListAsync(filter, nowUtc, cancellationToken);
+        var descendingSlots = filter.View == BookingListView.Past;
+
+        return bookings
+            .Select(booking => BookingResponseMapper.Map(booking, nowUtc, descendingSlots))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Reuses canonical room and active-user lookups for any supplied room or user reference before write or list queries.
+    /// </summary>
+    /// <param name="roomId">Optional room identifier to verify when supplied.</param>
+    /// <param name="userId">Optional active-user identifier to verify when supplied.</param>
+    /// <param name="cancellationToken">Token propagated to the reference repositories.</param>
+    /// <returns>A task that completes when all supplied references exist, or throws EntityNotFoundException.</returns>
+    private async Task EnsureReferencesExistAsync(
+        Guid? roomId,
+        Guid? userId,
+        CancellationToken cancellationToken)
+    {
+        if (roomId.HasValue
+            && !await _roomRepository.RoomExistsAsync(roomId.Value, cancellationToken))
+        {
+            throw new EntityNotFoundException($"Room '{roomId.Value}' was not found.");
+        }
+
+        if (userId.HasValue)
+        {
+            var user = await _userRepository.GetActiveUserAsync(userId.Value, cancellationToken);
+            if (user is null)
+            {
+                throw new EntityNotFoundException($"Active user '{userId.Value}' was not found.");
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
 // File: BookingResponseMapper.cs
-// Centralizes parent/slot lifecycle derivation and BookingResponse mapping so creation and retrieval stay identical.
+// Centralizes lifecycle derivation and direction-aware response mapping for creation, GET-by-ID, and list reads.
 
 using RivaBookingService.Models;
 using RivaBookingService.Models.Dtos;
@@ -14,10 +14,24 @@ internal static class BookingResponseMapper
     /// </summary>
     /// <param name="booking">Joined parent, display values, and child slots returned by the repository.</param>
     /// <param name="nowUtc">Current UTC instant supplied by the application's TimeProvider.</param>
-    /// <returns>A complete API response with slots ordered by their ascending start timestamps.</returns>
-    public static BookingResponse Map(BookingReadModel booking, DateTimeOffset nowUtc)
+    /// <param name="descendingSlots">Whether past-list children require descending rather than established ascending order.</param>
+    /// <returns>A complete API response with deterministically ordered children and independent statuses.</returns>
+    public static BookingResponse Map(
+        BookingReadModel booking,
+        DateTimeOffset nowUtc,
+        bool descendingSlots = false)
     {
         ArgumentNullException.ThrowIfNull(booking);
+
+        var orderedSlots = descendingSlots
+            ? booking.Slots
+                .OrderByDescending(slot => slot.SlotStartUtc)
+                .ThenByDescending(slot => slot.SlotEndUtc)
+                .ThenByDescending(slot => slot.BookingSlotId)
+            : booking.Slots
+                .OrderBy(slot => slot.SlotStartUtc)
+                .ThenBy(slot => slot.SlotEndUtc)
+                .ThenBy(slot => slot.BookingSlotId);
 
         return new BookingResponse
         {
@@ -34,9 +48,7 @@ internal static class BookingResponseMapper
                 booking.BookingEndUtc,
                 booking.CancelledAtUtc,
                 nowUtc),
-            Slots = booking.Slots
-                .OrderBy(slot => slot.SlotStartUtc)
-                .ThenBy(slot => slot.SlotEndUtc)
+            Slots = orderedSlots
                 .Select(slot => new BookingSlotResponse
                 {
                     BookingSlotId = slot.BookingSlotId,

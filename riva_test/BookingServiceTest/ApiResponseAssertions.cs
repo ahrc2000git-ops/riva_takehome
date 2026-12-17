@@ -1,5 +1,5 @@
 // File: ApiResponseAssertions.cs
-// Shared JSON assertions for the locked paginated-room envelope and RFC 7807 error contract.
+// Shared JSON assertions for paginated-room, booking, booking-list, and RFC 7807 error contracts.
 
 using System.Net;
 using System.Text.Json;
@@ -119,6 +119,103 @@ internal static class ApiResponseAssertions
     }
 
     /// <summary>
+    /// Asserts an unpaginated successful booking array, including its JSON media type, and returns the parsed document.
+    /// </summary>
+    /// <param name="response">Successful list-read HTTP response.</param>
+    /// <returns>A parsed array document owned by the caller.</returns>
+    internal static async Task<JsonDocument> ReadBookingListAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        var document = await ReadJsonAsync(response);
+        try
+        {
+            Assert.Equal(JsonValueKind.Array, document.RootElement.ValueKind);
+            return document;
+        }
+        catch
+        {
+            document.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Asserts the exact successful empty-array contract after all reference checks have succeeded.
+    /// </summary>
+    /// <param name="response">List-read response expected to contain no matches.</param>
+    /// <returns>A task representing the asynchronous contract assertions.</returns>
+    internal static async Task AssertEmptyBookingListAsync(HttpResponseMessage response)
+    {
+        using var document = await ReadBookingListAsync(response);
+        Assert.Empty(document.RootElement.EnumerateArray());
+    }
+
+    /// <summary>
+    /// Asserts every locked parent property, joined identity/display value, original timestamp, and independent lifecycle status.
+    /// </summary>
+    /// <param name="booking">Parent BookingResponse JSON object.</param>
+    /// <param name="bookingId">Expected parent identifier.</param>
+    /// <param name="roomId">Expected booked room identifier.</param>
+    /// <param name="roomName">Expected joined room name.</param>
+    /// <param name="userId">Expected booker identifier.</param>
+    /// <param name="userName">Expected joined booker name.</param>
+    /// <param name="startUtc">Expected original parent start, not a filtered slot start.</param>
+    /// <param name="endUtc">Expected original parent end, not a filtered slot end.</param>
+    /// <param name="createdAtUtc">Expected original persisted creation timestamp.</param>
+    /// <param name="status">Expected independently derived parent lifecycle string.</param>
+    internal static void AssertBooking(
+        JsonElement booking,
+        Guid bookingId,
+        Guid roomId,
+        string roomName,
+        Guid userId,
+        string userName,
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc,
+        DateTimeOffset createdAtUtc,
+        string status)
+    {
+        AssertExactProperties(
+            booking,
+            "bookingId", "roomId", "roomName", "bookedByUserId", "bookedByUserName",
+            "startUtc", "endUtc", "createdAtUtc", "status", "slots");
+        Assert.Equal(bookingId, booking.GetProperty("bookingId").GetGuid());
+        Assert.Equal(roomId, booking.GetProperty("roomId").GetGuid());
+        Assert.Equal(roomName, booking.GetProperty("roomName").GetString());
+        Assert.Equal(userId, booking.GetProperty("bookedByUserId").GetGuid());
+        Assert.Equal(userName, booking.GetProperty("bookedByUserName").GetString());
+        Assert.Equal(FormatUtc(startUtc), booking.GetProperty("startUtc").GetString());
+        Assert.Equal(FormatUtc(endUtc), booking.GetProperty("endUtc").GetString());
+        Assert.Equal(FormatUtc(createdAtUtc), booking.GetProperty("createdAtUtc").GetString());
+        Assert.Equal(status, booking.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Array, booking.GetProperty("slots").ValueKind);
+    }
+
+    /// <summary>
+    /// Asserts every locked child property, exact UTC date/range strings, and independently derived lifecycle status.
+    /// </summary>
+    /// <param name="slot">Child BookingSlotResponse JSON object.</param>
+    /// <param name="slotId">Expected persisted child identifier.</param>
+    /// <param name="startUtc">Expected inclusive child UTC start.</param>
+    /// <param name="endUtc">Expected exclusive child UTC end.</param>
+    /// <param name="status">Expected independently derived child lifecycle string.</param>
+    internal static void AssertBookingSlot(
+        JsonElement slot,
+        Guid slotId,
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc,
+        string status)
+    {
+        AssertExactProperties(slot, "bookingSlotId", "dateUtc", "startUtc", "endUtc", "status");
+        Assert.Equal(slotId, slot.GetProperty("bookingSlotId").GetGuid());
+        Assert.Equal(startUtc.ToString("yyyy-MM-dd"), slot.GetProperty("dateUtc").GetString());
+        Assert.Equal(FormatUtc(startUtc), slot.GetProperty("startUtc").GetString());
+        Assert.Equal(FormatUtc(endUtc), slot.GetProperty("endUtc").GetString());
+        Assert.Equal(status, slot.GetProperty("status").GetString());
+    }
+
+    /// <summary>
     /// Compares the complete JSON property-name set, rejecting both missing and additional fields regardless of ordering.
     /// </summary>
     /// <param name="element">JSON object to inspect.</param>
@@ -130,4 +227,12 @@ internal static class ApiResponseAssertions
             expectedNames.Order(StringComparer.Ordinal),
             element.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
     }
+
+    /// <summary>
+    /// Formats expected timestamps exactly as the locked compact trailing-Z JSON representation.
+    /// </summary>
+    /// <param name="value">UTC timestamp to format.</param>
+    /// <returns>A seconds-precision timestamp ending in uppercase Z.</returns>
+    internal static string FormatUtc(DateTimeOffset value) =>
+        value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
 }
