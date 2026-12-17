@@ -20,4 +20,4 @@
 - **Finalized API contract, validation & edge cases:** Read `docs/Grilling-Session.md` (Shared Understanding Summary) before planning, writing tests, or implementing endpoints.
 - **Architectural trade-offs & guardrails:** Read `docs/adr/0001-split-bookings-into-per-day-slots.md` through `0004-explicit-sql-and-idempotent-startup-initializer.md` before changing schema, concurrency, users, or startup SQL.
 - **Ticket sequence & scope boundaries:** Read `docs/Task-Breakdown.md` when checking prerequisite tickets or deliverable boundaries.
-- **Swagger** Add a swagger docs as well so that the contracts are visible and the end points can be tested manually 
+- **Swagger:** Keep Swagger UI (`/swagger` & `/swagger/v1/swagger.json`) enabled in Development so endpoints can be tested manually. Do **not** add per-ticket Swagger/OpenAPI schema test suites — the single existing `SwaggerSmokeTests` `200 OK` check is sufficient.
