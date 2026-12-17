@@ -251,7 +251,7 @@ internal sealed class ListReadTestScope : IAsyncDisposable
     /// <param name="startUtc">Inclusive UTC start.</param>
     /// <param name="endUtc">Exclusive UTC end.</param>
     /// <returns>Ascending half-open daily ranges with no empty exclusive-midnight slot.</returns>
-    private static List<(DateTimeOffset Start, DateTimeOffset End)> SplitDaily(
+    internal static List<(DateTimeOffset Start, DateTimeOffset End)> SplitDaily(
         DateTimeOffset startUtc,
         DateTimeOffset endUtc)
     {

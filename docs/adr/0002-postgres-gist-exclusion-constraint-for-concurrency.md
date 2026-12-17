@@ -12,4 +12,5 @@ We enforce the non-overlapping room booking invariant at the database level usin
 ## Consequences
 
 - Requires the PostgreSQL `btree_gist` extension (enabled idempotently at startup).
-- On `23P01`, the transaction rolls back cleanly and the service runs a read query to return all overlapping active slot windows in the `409 Conflict` response without exposing booker identity.
+- To eliminate PostgreSQL `40P01` deadlocks across concurrent multi-day GiST insertions on the same room without serializing unrelated rooms, `CreateBookingAsync` acquires a room-scoped `SELECT room_id FROM rooms WHERE room_id = @RoomId FOR UPDATE` lock inside the creation transaction before inserting slots in ascending `slot_start_utc` order, while the partial GiST exclusion constraint remains the authoritative occupancy invariant.
+- On `23P01`, the transaction rolls back cleanly and the repository reuses the already-open post-rollback connection (preventing nested connection-pool exhaustion under burst load) to return all overlapping active slot windows in the `409 Conflict` response without exposing booker identity.

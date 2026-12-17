@@ -2,12 +2,16 @@
 // RIVA-6 real-PostgreSQL HTTP tests for soft cancellation, audit retention, cutoffs, rollup, rebooking, Q23, and races.
 
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using Dapper;
 using RivaBookingService.Models;
 using Xunit;
 using static BookingServiceTest.ApiResponseAssertions;
+using static BookingServiceTest.BookingAuditAssertions;
+using static BookingServiceTest.BookingPostTestHelper;
+using static BookingServiceTest.ConflictResponseAssertions;
+using static BookingServiceTest.CreatedBookingResponseAssertions;
+using static BookingServiceTest.NoContentResponseAssertions;
 using static BookingServiceTest.TestTimestamps;
 
 namespace BookingServiceTest;
@@ -59,14 +63,14 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         var start = Utc(2026, 1, 10, 9, 0);
         var end = dayCount == 1 ? start.AddHours(2) : start.AddDays(dayCount - 1).AddHours(8);
         var created = await CreateBookingAsync(_client, roomId, userId, start, end);
-        var beforeParent = await GetRequiredParentAsync(created.BookingId);
+        var beforeParent = await GetRequiredParentAsync(_scope, created.BookingId);
         var beforeSlots = await _scope.GetPersistedSlotDetailsAsync(created.BookingId);
         Assert.Equal(dayCount, beforeSlots.Length);
 
         using var response = await _client.DeleteAsync($"/v1/bookings/{created.BookingId}");
 
         await AssertNoContentAsync(response);
-        var afterParent = await GetRequiredParentAsync(created.BookingId);
+        var afterParent = await GetRequiredParentAsync(_scope, created.BookingId);
         var afterSlots = await _scope.GetPersistedSlotDetailsAsync(created.BookingId);
         AssertParentAudit(beforeParent, afterParent, Now);
         Assert.Equal(beforeSlots.Length, afterSlots.Length);
@@ -100,13 +104,13 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         DateTimeOffset?[] cancellation = [olderCancellation, null, null];
         var seeded = await _scope.SeedBookingAsync(
             roomId, userId, start, end, slotCancellation: cancellation);
-        var beforeParent = await GetRequiredParentAsync(seeded.BookingId);
+        var beforeParent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         var beforeSlots = await _scope.GetPersistedSlotDetailsAsync(seeded.BookingId);
 
         using var response = await _client.DeleteAsync($"/v1/bookings/{seeded.BookingId}");
 
         await AssertNoContentAsync(response);
-        var afterParent = await GetRequiredParentAsync(seeded.BookingId);
+        var afterParent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         var afterSlots = await _scope.GetPersistedSlotDetailsAsync(seeded.BookingId);
         AssertParentAudit(beforeParent, afterParent, Now);
         AssertSlotAudit(beforeSlots[0], afterSlots[0], olderCancellation);
@@ -176,9 +180,9 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         var userId = await _scope.CreateUserAsync("RIVA-6 Invalid IDs");
         var first = await SeedUpcomingAsync(roomId, userId, 10);
         var second = await SeedUpcomingAsync(roomId, userId, 11);
-        var firstParent = await GetRequiredParentAsync(first.BookingId);
+        var firstParent = await GetRequiredParentAsync(_scope, first.BookingId);
         var firstSlots = await _scope.GetPersistedSlotDetailsAsync(first.BookingId);
-        var secondParent = await GetRequiredParentAsync(second.BookingId);
+        var secondParent = await GetRequiredParentAsync(_scope, second.BookingId);
         var secondSlots = await _scope.GetPersistedSlotDetailsAsync(second.BookingId);
         const string empty = "00000000-0000-0000-0000-000000000000";
         var unknown = Guid.NewGuid();
@@ -198,8 +202,8 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         {
             using var response = await _client.DeleteAsync(path);
             await AssertBadRequestProblemAsync(response, path);
-            await AssertUnchangedAsync(firstParent, firstSlots);
-            await AssertUnchangedAsync(secondParent, secondSlots);
+            await AssertUnchangedAsync(_scope, firstParent, firstSlots);
+            await AssertUnchangedAsync(_scope, secondParent, secondSlots);
         }
     }
 
@@ -214,9 +218,9 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         var userId = await _scope.CreateUserAsync("RIVA-6 Unknown IDs");
         var first = await SeedUpcomingAsync(roomId, userId, 10);
         var second = await SeedUpcomingAsync(roomId, userId, 11);
-        var firstParent = await GetRequiredParentAsync(first.BookingId);
+        var firstParent = await GetRequiredParentAsync(_scope, first.BookingId);
         var firstSlots = await _scope.GetPersistedSlotDetailsAsync(first.BookingId);
-        var secondParent = await GetRequiredParentAsync(second.BookingId);
+        var secondParent = await GetRequiredParentAsync(_scope, second.BookingId);
         var secondSlots = await _scope.GetPersistedSlotDetailsAsync(second.BookingId);
         var unknownParent = Guid.NewGuid();
         var unknownSlot = Guid.NewGuid();
@@ -233,8 +237,8 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         {
             using var response = await _client.DeleteAsync(path);
             await AssertNotFoundProblemAsync(response, path);
-            await AssertUnchangedAsync(firstParent, firstSlots);
-            await AssertUnchangedAsync(secondParent, secondSlots);
+            await AssertUnchangedAsync(_scope, firstParent, firstSlots);
+            await AssertUnchangedAsync(_scope, secondParent, secondSlots);
         }
     }
 
@@ -257,7 +261,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
             Utc(2026, 1, 11, 17, 0),
             createdAtUtc: priorCreation,
             parentCancelledAtUtc: priorCancellation);
-        var upcomingParent = await GetRequiredParentAsync(upcomingCancelled.BookingId);
+        var upcomingParent = await GetRequiredParentAsync(_scope, upcomingCancelled.BookingId);
         var upcomingSlots = await _scope.GetPersistedSlotDetailsAsync(upcomingCancelled.BookingId);
         var upcomingPath = $"/v1/bookings/{upcomingCancelled.BookingId}";
 
@@ -265,7 +269,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         {
             await AssertCancellationConflictAsync(duplicateResponse, upcomingPath, userId, "RIVA-6 Parent Duplicate");
         }
-        await AssertUnchangedAsync(upcomingParent, upcomingSlots);
+        await AssertUnchangedAsync(_scope, upcomingParent, upcomingSlots);
 
         // Already-started cancelled parent: 409 Conflict must take precedence over 400 start cutoff without overwriting timestamps.
         var startedCancelled = await _scope.SeedBookingAsync(
@@ -274,13 +278,13 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
             Now.AddHours(1),
             createdAtUtc: priorCreation,
             parentCancelledAtUtc: priorCancellation);
-        var startedParent = await GetRequiredParentAsync(startedCancelled.BookingId);
+        var startedParent = await GetRequiredParentAsync(_scope, startedCancelled.BookingId);
         var startedSlots = await _scope.GetPersistedSlotDetailsAsync(startedCancelled.BookingId);
         var startedPath = $"/v1/bookings/{startedCancelled.BookingId}";
 
         using var startedResponse = await _client.DeleteAsync(startedPath);
         await AssertCancellationConflictAsync(startedResponse, startedPath, userId, "RIVA-6 Parent Duplicate");
-        await AssertUnchangedAsync(startedParent, startedSlots);
+        await AssertUnchangedAsync(_scope, startedParent, startedSlots);
     }
 
     /// <summary>
@@ -299,7 +303,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
             Utc(2026, 1, 11, 17, 0),
             createdAtUtc: Now.AddDays(-2),
             slotCancellation: [priorCancellation, null]);
-        var parent = await GetRequiredParentAsync(seeded.BookingId);
+        var parent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         var slots = await _scope.GetPersistedSlotDetailsAsync(seeded.BookingId);
         Assert.Null(parent.CancelledAtUtc);
         Assert.Equal(priorCancellation, slots[0].CancelledAtUtc);
@@ -309,7 +313,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         using var duplicateResponse = await _client.DeleteAsync(path);
 
         await AssertCancellationConflictAsync(duplicateResponse, path, userId, "RIVA-6 Slot Duplicate");
-        await AssertUnchangedAsync(parent, slots);
+        await AssertUnchangedAsync(_scope, parent, slots);
     }
 
     /// <summary>
@@ -330,14 +334,14 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         var userId = await _scope.CreateUserAsync($"RIVA-6 Parent Cutoff {startHours}");
         var seeded = await _scope.SeedBookingAsync(
             roomId, userId, Now.AddHours(startHours), Now.AddHours(endHours));
-        var parent = await GetRequiredParentAsync(seeded.BookingId);
+        var parent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         var slots = await _scope.GetPersistedSlotDetailsAsync(seeded.BookingId);
         var path = $"/v1/bookings/{seeded.BookingId}";
 
         using var response = await _client.DeleteAsync(path);
 
         await AssertBadRequestProblemAsync(response, path);
-        await AssertUnchangedAsync(parent, slots);
+        await AssertUnchangedAsync(_scope, parent, slots);
     }
 
     /// <summary>
@@ -350,7 +354,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         var roomId = await _scope.CreateRoomAsync();
         var userId = await _scope.CreateUserAsync("RIVA-6 In-progress Cutoffs");
         var seeded = await SeedInProgressFourDayAtNowAsync(roomId, userId);
-        var parent = await GetRequiredParentAsync(seeded.BookingId);
+        var parent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         var slots = await _scope.GetPersistedSlotDetailsAsync(seeded.BookingId);
         var rejectedPaths = new[]
         {
@@ -363,14 +367,14 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         {
             using var response = await _client.DeleteAsync(path);
             await AssertBadRequestProblemAsync(response, path);
-            await AssertUnchangedAsync(parent, slots);
+            await AssertUnchangedAsync(_scope, parent, slots);
         }
 
         var day3Path = $"/v1/bookings/{seeded.BookingId}/slots/{seeded.SlotIds[2]}";
         using var day3Response = await _client.DeleteAsync(day3Path);
 
         await AssertNoContentAsync(day3Response);
-        var afterParent = await GetRequiredParentAsync(seeded.BookingId);
+        var afterParent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         var afterSlots = await _scope.GetPersistedSlotDetailsAsync(seeded.BookingId);
         AssertParentAudit(parent, afterParent, null);
         AssertSlotAudit(slots[0], afterSlots[0], null);
@@ -465,10 +469,10 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         {
             await AssertNoContentAsync(response);
         }
-        var originalParent = await GetRequiredParentAsync(original.BookingId);
+        var originalParent = await GetRequiredParentAsync(_scope, original.BookingId);
         var originalSlots = await _scope.GetPersistedSlotDetailsAsync(original.BookingId);
         Assert.Equal(Tuesday, originalSlots[2].CancelledAtUtc);
-        var freshParent = await GetRequiredParentAsync(fresh.BookingId);
+        var freshParent = await GetRequiredParentAsync(_scope, fresh.BookingId);
         var freshSlots = await _scope.GetPersistedSlotDetailsAsync(fresh.BookingId);
 
         factory.FakeTime.SetUtcNow(WednesdayMidnight);
@@ -477,18 +481,18 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         {
             await AssertBadRequestProblemAsync(response, freshPath);
         }
-        await AssertUnchangedAsync(freshParent, freshSlots);
+        await AssertUnchangedAsync(_scope, freshParent, freshSlots);
 
         using (var response = await client.DeleteAsync(originalPath))
         {
             await AssertCancellationConflictAsync(response, originalPath, userId, "RIVA-6 Exact Start");
         }
-        await AssertUnchangedAsync(originalParent, originalSlots);
+        await AssertUnchangedAsync(_scope, originalParent, originalSlots);
 
         factory.FakeTime.SetUtcNow(WednesdayMidnight.AddHours(1));
         using var afterStartResponse = await client.DeleteAsync(originalPath);
         await AssertCancellationConflictAsync(afterStartResponse, originalPath, userId, "RIVA-6 Exact Start");
-        await AssertUnchangedAsync(originalParent, originalSlots);
+        await AssertUnchangedAsync(_scope, originalParent, originalSlots);
     }
 
     /// <summary>
@@ -530,7 +534,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
             await AssertNoContentAsync(response);
         }
         Assert.Equal(rollupTime, await _scope.GetParentCancellationAsync(twoDay.BookingId));
-        var rolledUpParent = await GetRequiredParentAsync(twoDay.BookingId);
+        var rolledUpParent = await GetRequiredParentAsync(_scope, twoDay.BookingId);
         var rolledUpSlots = await _scope.GetPersistedSlotDetailsAsync(twoDay.BookingId);
         Assert.Equal(firstCancelTime, rolledUpSlots[0].CancelledAtUtc);
         Assert.Equal(rollupTime, rolledUpSlots[1].CancelledAtUtc);
@@ -541,7 +545,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         {
             await AssertCancellationConflictAsync(response, parentPath, userId, "RIVA-6 Last Slot");
         }
-        await AssertUnchangedAsync(rolledUpParent, rolledUpSlots);
+        await AssertUnchangedAsync(_scope, rolledUpParent, rolledUpSlots);
 
         factory.FakeTime.SetUtcNow(soleCancelTime);
         var sole = await _scope.SeedBookingAsync(
@@ -571,13 +575,13 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
             Now.AddDays(1).AddHours(14),
             createdAtUtc: Now.AddDays(-2),
             slotCancellation: [null, Now.AddHours(-5), null]);
-        var beforeParent = await GetRequiredParentAsync(seeded.BookingId);
+        var beforeParent = await GetRequiredParentAsync(_scope, seeded.BookingId);
 
         using var response = await _client.DeleteAsync(
             $"/v1/bookings/{seeded.BookingId}/slots/{seeded.SlotIds[2]}");
 
         await AssertNoContentAsync(response);
-        var afterParent = await GetRequiredParentAsync(seeded.BookingId);
+        var afterParent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         AssertParentAudit(beforeParent, afterParent, null);
         var afterSlots = await _scope.GetPersistedSlotsAsync(seeded.BookingId);
         Assert.Null(afterSlots[0].CancelledAtUtc);
@@ -605,7 +609,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         var roomId = await _scope.CreateRoomAsync();
         var userId = await _scope.CreateUserAsync("RIVA-6 Q23 Transition");
         var seeded = await SeedMondayThroughThursdayAsync(roomId, userId);
-        var parent = await GetRequiredParentAsync(seeded.BookingId);
+        var parent = await GetRequiredParentAsync(_scope, seeded.BookingId);
 
         foreach (var slotId in seeded.SlotIds.Skip(2))
         {
@@ -641,7 +645,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
             pastParent.GetProperty("slots").EnumerateArray(),
             slot => Assert.Equal("Past", slot.GetProperty("status").GetString()));
 
-        var afterParent = await GetRequiredParentAsync(seeded.BookingId);
+        var afterParent = await GetRequiredParentAsync(_scope, seeded.BookingId);
         AssertParentAudit(parent, afterParent, null);
         var afterSlots = await _scope.GetPersistedSlotsAsync(seeded.BookingId);
         Assert.Null(afterSlots[0].CancelledAtUtc);
@@ -758,7 +762,7 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Creates a genuine upcoming booking through POST and validates its 201 identity and generated ascending slot IDs.
+    /// Creates an upcoming booking through the shared POST helper and validates its generated identifiers through the shared 201 helper.
     /// </summary>
     /// <param name="client">HTTP client bound to the scenario's factory and fake clock.</param>
     /// <param name="roomId">Existing test-owned room.</param>
@@ -773,151 +777,8 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
         DateTimeOffset startUtc,
         DateTimeOffset endUtc)
     {
-        var json = JsonSerializer.Serialize(new
-        {
-            roomId,
-            userId,
-            startUtc = FormatUtc(startUtc),
-            endUtc = FormatUtc(endUtc)
-        });
-        using var content = new StringContent(json, Encoding.UTF8, "application/json");
-        using var response = await client.PostAsync("/v1/bookings", content);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        using var document = await ReadJsonAsync(response);
-        var bookingId = document.RootElement.GetProperty("bookingId").GetGuid();
-        Assert.NotEqual(Guid.Empty, bookingId);
-        Assert.Equal($"/v1/bookings/{bookingId}", response.Headers.Location?.OriginalString);
-        Assert.Equal(roomId, document.RootElement.GetProperty("roomId").GetGuid());
-        Assert.Equal(userId, document.RootElement.GetProperty("bookedByUserId").GetGuid());
-        var slotIds = SlotIds(document.RootElement);
-        Assert.NotEmpty(slotIds);
-        Assert.All(slotIds, slotId => Assert.NotEqual(Guid.Empty, slotId));
-        return (bookingId, slotIds);
+        using var response = await PostBookingAsync(client, roomId, startUtc, endUtc, userId);
+        return await ReadCreatedIdsAsync(response, roomId, userId);
     }
 
-    /// <summary>
-    /// Asserts a successful DELETE is exactly 204 with no response body.
-    /// </summary>
-    /// <param name="response">Completed DELETE response.</param>
-    /// <returns>A task representing the asynchronous no-content assertion.</returns>
-    private static async Task AssertNoContentAsync(HttpResponseMessage response)
-    {
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
-    }
-
-    /// <summary>
-    /// Asserts cancellation-state conflicts use RFC 7807, expose only an acceptable empty conflicts extension, and contain no booker identity.
-    /// </summary>
-    /// <param name="response">Completed duplicate-cancellation response.</param>
-    /// <param name="path">Expected request-path instance.</param>
-    /// <param name="userId">Booker ID that must not leak.</param>
-    /// <param name="userName">Booker display name that must not leak.</param>
-    /// <returns>A task representing the asynchronous conflict assertions.</returns>
-    private static async Task AssertCancellationConflictAsync(
-        HttpResponseMessage response,
-        string path,
-        Guid userId,
-        string userName)
-    {
-        var (document, body) = await ReadProblemAsync(
-            response, HttpStatusCode.Conflict, "Conflict", path);
-        using (document)
-        {
-            var conflicts = document.RootElement.GetProperty("conflicts");
-            Assert.Equal(JsonValueKind.Array, conflicts.ValueKind);
-            Assert.Empty(conflicts.EnumerateArray());
-        }
-
-        Assert.DoesNotContain(userId.ToString(), body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(userName, body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("bookedByUserId", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("bookedByUserName", body, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// Loads a required parent and fails substantively if cancellation physically deleted it.
-    /// </summary>
-    /// <param name="bookingId">Expected retained parent ID.</param>
-    /// <returns>The complete persisted parent.</returns>
-    private async Task<Booking> GetRequiredParentAsync(Guid bookingId)
-    {
-        var parent = await _scope.GetParentAsync(bookingId);
-        Assert.NotNull(parent);
-        return parent;
-    }
-
-    /// <summary>
-    /// Verifies a rejected operation changed no parent identity, ownership, span, creation, cancellation, or child audit fields.
-    /// </summary>
-    /// <param name="beforeParent">Parent snapshot before the rejected request.</param>
-    /// <param name="beforeSlots">Ordered child snapshots before the rejected request.</param>
-    /// <returns>A task representing the asynchronous direct-PostgreSQL comparison.</returns>
-    private async Task AssertUnchangedAsync(Booking beforeParent, BookingSlot[] beforeSlots)
-    {
-        var afterParent = await GetRequiredParentAsync(beforeParent.BookingId);
-        AssertParentEqual(beforeParent, afterParent);
-        var afterSlots = await _scope.GetPersistedSlotDetailsAsync(beforeParent.BookingId);
-        Assert.Equal(beforeSlots.Length, afterSlots.Length);
-        for (var index = 0; index < beforeSlots.Length; index++)
-        {
-            AssertSlotEqual(beforeSlots[index], afterSlots[index]);
-        }
-    }
-
-    /// <summary>
-    /// Compares all immutable parent fields while requiring the expected post-operation cancellation timestamp.
-    /// </summary>
-    /// <param name="before">Parent snapshot before cancellation.</param>
-    /// <param name="after">Retained parent after the operation.</param>
-    /// <param name="expectedCancellation">Expected parent cancellation value.</param>
-    private static void AssertParentAudit(
-        Booking before,
-        Booking after,
-        DateTimeOffset? expectedCancellation)
-    {
-        Assert.Equal(before.BookingId, after.BookingId);
-        Assert.Equal(before.RoomId, after.RoomId);
-        Assert.Equal(before.BookedByUserId, after.BookedByUserId);
-        Assert.Equal(before.BookingStartUtc, after.BookingStartUtc);
-        Assert.Equal(before.BookingEndUtc, after.BookingEndUtc);
-        Assert.Equal(before.CreatedAtUtc, after.CreatedAtUtc);
-        Assert.Equal(expectedCancellation, after.CancelledAtUtc);
-    }
-
-    /// <summary>
-    /// Compares every persisted parent field, including cancellation when validating failed-write atomicity.
-    /// </summary>
-    /// <param name="expected">Expected parent snapshot.</param>
-    /// <param name="actual">Actual retained parent.</param>
-    private static void AssertParentEqual(Booking expected, Booking actual) =>
-        AssertParentAudit(expected, actual, expected.CancelledAtUtc);
-
-    /// <summary>
-    /// Compares all immutable child fields while requiring the expected post-operation cancellation timestamp.
-    /// </summary>
-    /// <param name="before">Child snapshot before cancellation.</param>
-    /// <param name="after">Retained child after the operation.</param>
-    /// <param name="expectedCancellation">Expected child cancellation value.</param>
-    private static void AssertSlotAudit(
-        BookingSlot before,
-        BookingSlot after,
-        DateTimeOffset? expectedCancellation)
-    {
-        Assert.Equal(before.BookingSlotId, after.BookingSlotId);
-        Assert.Equal(before.BookingId, after.BookingId);
-        Assert.Equal(before.RoomId, after.RoomId);
-        Assert.Equal(before.SlotDateUtc, after.SlotDateUtc);
-        Assert.Equal(before.SlotStartUtc, after.SlotStartUtc);
-        Assert.Equal(before.SlotEndUtc, after.SlotEndUtc);
-        Assert.Equal(expectedCancellation, after.CancelledAtUtc);
-    }
-
-    /// <summary>
-    /// Compares every persisted child field, including cancellation when validating failed-write atomicity.
-    /// </summary>
-    /// <param name="expected">Expected child snapshot.</param>
-    /// <param name="actual">Actual retained child.</param>
-    private static void AssertSlotEqual(BookingSlot expected, BookingSlot actual) =>
-        AssertSlotAudit(expected, actual, expected.CancelledAtUtc);
 }

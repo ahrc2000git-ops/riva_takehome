@@ -2,12 +2,14 @@
 // RIVA-4 HTTP integration tests for booking creation, retrieval, persistence, conflicts, validation, and lifecycle mapping.
 
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using Dapper;
 using RivaBookingService.Models;
 using Xunit;
 using static BookingServiceTest.ApiResponseAssertions;
+using static BookingServiceTest.BookingPostTestHelper;
+using static BookingServiceTest.ConflictResponseAssertions;
+using static BookingServiceTest.CreatedBookingResponseAssertions;
 using static BookingServiceTest.TestTimestamps;
 
 namespace BookingServiceTest;
@@ -46,7 +48,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
         var start = Utc(2026, 12, 16, 10, 0);
         var end = Utc(2026, 12, 16, 11, 0);
 
-        using var createResponse = await PostBookingAsync(roomId, start, end);
+        using var createResponse = await PostBookingAsync(_client, roomId, start, end);
         using var created = await ReadCreatedBookingAsync(
             createResponse, roomId, start, end, (start, end));
 
@@ -102,7 +104,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
         var start = Utc(2026, 12, 16, 23, 0);
         var end = Utc(2026, 12, 17, 0, 0);
 
-        using var response = await PostBookingAsync(roomId, start, end);
+        using var response = await PostBookingAsync(_client, roomId, start, end);
         using var created = await ReadCreatedBookingAsync(response, roomId, start, end, (start, end));
         var bookingId = created.RootElement.GetProperty("bookingId").GetGuid();
 
@@ -135,10 +137,10 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
         await CreateBookingAsync(roomId, occupiedStart, occupiedEnd);
         var before = await GetRowCountsAsync(roomId);
 
-        using var response = await PostRawBookingAsync(
+        using var response = await PostRawBookingAsync(_client,
             roomId.ToString(), SeedTestData.AliceId.ToString(), requestedStart, requestedEnd);
 
-        await AssertConflictAsync(response, (occupiedStart, occupiedEnd));
+        await AssertExactPostConflictAsync(response, new[] { SeedTestData.UsersById[0] }, (occupiedStart, occupiedEnd));
         Assert.Equal(before, await GetRowCountsAsync(roomId));
     }
 
@@ -159,7 +161,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
             (Utc(2026, 12, 18, 0, 0), end)
         ];
 
-        using var response = await PostBookingAsync(roomId, start, end);
+        using var response = await PostBookingAsync(_client, roomId, start, end);
         using var created = await ReadCreatedBookingAsync(response, roomId, start, end, expectedSlots);
         var bookingId = created.RootElement.GetProperty("bookingId").GetGuid();
 
@@ -201,7 +203,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
             (Utc(2026, 12, 18, 0, 0), midnightEnd)
         ];
 
-        using (var response = await PostBookingAsync(threeDayRoomId, start, midnightEnd))
+        using (var response = await PostBookingAsync(_client, threeDayRoomId, start, midnightEnd))
         using (var created = await ReadCreatedBookingAsync(response, threeDayRoomId, start, midnightEnd, expectedThreeSlots))
         {
             var bookingId = created.RootElement.GetProperty("bookingId").GetGuid();
@@ -219,7 +221,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
             (midnightEnd, pastMidnightEnd)
         ];
 
-        using (var response = await PostBookingAsync(fourDayRoomId, start, pastMidnightEnd))
+        using (var response = await PostBookingAsync(_client, fourDayRoomId, start, pastMidnightEnd))
         using (var created = await ReadCreatedBookingAsync(response, fourDayRoomId, start, pastMidnightEnd, expectedFourSlots))
         {
             var bookingId = created.RootElement.GetProperty("bookingId").GetGuid();
@@ -246,12 +248,12 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
         await CreateBookingAsync(roomId, occupiedStart, occupiedEnd);
         var before = await GetRowCountsAsync(roomId);
 
-        using var response = await PostBookingAsync(
+        using var response = await PostBookingAsync(_client,
             roomId,
             Utc(2026, 12, 16, 10, 0),
             Utc(2026, 12, 19, 0, 0));
 
-        await AssertConflictAsync(response, (occupiedStart, occupiedEnd));
+        await AssertExactPostConflictAsync(response, new[] { SeedTestData.UsersById[0] }, (occupiedStart, occupiedEnd));
         var after = await GetRowCountsAsync(roomId);
         Assert.Equal(before, after);
         Assert.Equal(1L, after.Parents);
@@ -274,12 +276,12 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
         await CreateBookingAsync(roomId, secondStart, secondEnd);
         var before = await GetRowCountsAsync(roomId);
 
-        using var response = await PostBookingAsync(
+        using var response = await PostBookingAsync(_client,
             roomId,
             Utc(2026, 12, 16, 9, 0),
             Utc(2026, 12, 17, 16, 0));
 
-        await AssertConflictAsync(response, (firstStart, firstEnd), (secondStart, secondEnd));
+        await AssertExactPostConflictAsync(response, new[] { SeedTestData.UsersById[0] }, (firstStart, firstEnd), (secondStart, secondEnd));
         Assert.Equal(before, await GetRowCountsAsync(roomId));
     }
 
@@ -300,7 +302,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     {
         var roomId = await CreateRoomAsync();
 
-        using var response = await PostRawBookingAsync(
+        using var response = await PostRawBookingAsync(_client,
             roomId.ToString(), SeedTestData.AliceId.ToString(), start, end);
 
         await AssertBadRequestProblemAsync(response, "/v1/bookings");
@@ -324,7 +326,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     {
         var roomId = await CreateRoomAsync();
 
-        using var response = await PostRawBookingAsync(
+        using var response = await PostRawBookingAsync(_client,
             roomId.ToString(), SeedTestData.AliceId.ToString(), start, end);
 
         await AssertBadRequestProblemAsync(response, "/v1/bookings");
@@ -344,7 +346,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     {
         var roomId = await CreateRoomAsync();
 
-        using var response = await PostRawBookingAsync(
+        using var response = await PostRawBookingAsync(_client,
             roomId.ToString(), SeedTestData.AliceId.ToString(), "2026-12-16T10:00:00Z", end);
 
         await AssertBadRequestWithDetailAsync(response, expectedDetail);
@@ -366,7 +368,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     {
         var roomId = await CreateRoomAsync();
 
-        using var response = await PostRawBookingAsync(
+        using var response = await PostRawBookingAsync(_client,
             roomId.ToString(), SeedTestData.AliceId.ToString(), start, end);
 
         await AssertBadRequestProblemAsync(response, "/v1/bookings");
@@ -389,7 +391,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
         var actualRoomId = await CreateRoomAsync();
         var effectiveRoomId = roomId == "ROOM_ID" ? actualRoomId.ToString() : roomId;
 
-        using var response = await PostRawBookingAsync(
+        using var response = await PostRawBookingAsync(_client,
             effectiveRoomId,
             userId,
             "2026-12-16T10:00:00Z",
@@ -433,7 +435,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
             .Select(index => (Start: maximumStart.AddDays(index), End: maximumStart.AddDays(index + 1)))
             .ToArray();
 
-        using var response = await PostBookingAsync(maximumRoomId, maximumStart, maximumEnd);
+        using var response = await PostBookingAsync(_client, maximumRoomId, maximumStart, maximumEnd);
         using var created = await ReadCreatedBookingAsync(
             response, maximumRoomId, maximumStart, maximumEnd, maximumSlots);
 
@@ -451,20 +453,20 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
         var start = Utc(2026, 12, 16, 10, 0);
         var end = Utc(2026, 12, 16, 11, 0);
 
-        using (var unknownRoomResponse = await PostBookingAsync(Guid.NewGuid(), start, end))
+        using (var unknownRoomResponse = await PostBookingAsync(_client, Guid.NewGuid(), start, end))
         {
             await AssertNotFoundProblemAsync(unknownRoomResponse, "/v1/bookings");
         }
 
         var roomId = await CreateRoomAsync();
-        using (var unknownUserResponse = await PostBookingAsync(roomId, start, end, Guid.NewGuid()))
+        using (var unknownUserResponse = await PostBookingAsync(_client, roomId, start, end, Guid.NewGuid()))
         {
             await AssertNotFoundProblemAsync(unknownUserResponse, "/v1/bookings");
         }
 
         await using var inactiveUser = await InactiveUserTestScope.CreateAsync(
             _fixture.Postgres.DataSource, "RIVA-4 Inactive User");
-        using (var inactiveUserResponse = await PostBookingAsync(roomId, start, end, inactiveUser.UserId))
+        using (var inactiveUserResponse = await PostBookingAsync(_client, roomId, start, end, inactiveUser.UserId))
         {
             await AssertNotFoundProblemAsync(inactiveUserResponse, "/v1/bookings");
         }
@@ -581,51 +583,13 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     /// <returns>The generated parent booking ID.</returns>
     private async Task<Guid> CreateBookingAsync(Guid roomId, DateTimeOffset start, DateTimeOffset end)
     {
-        using var response = await PostBookingAsync(roomId, start, end);
+        using var response = await PostBookingAsync(_client, roomId, start, end);
         using var created = await ReadCreatedBookingAsync(response, roomId, start, end, (start, end));
         return created.RootElement.GetProperty("bookingId").GetGuid();
     }
 
     /// <summary>
-    /// Posts a strongly typed UTC booking request using the seeded active Alice user unless another user is specified.
-    /// </summary>
-    /// <param name="roomId">Request room ID.</param>
-    /// <param name="start">Inclusive UTC start.</param>
-    /// <param name="end">Exclusive UTC end.</param>
-    /// <param name="userId">Optional request user ID.</param>
-    /// <returns>The completed HTTP response.</returns>
-    private Task<HttpResponseMessage> PostBookingAsync(
-        Guid roomId,
-        DateTimeOffset start,
-        DateTimeOffset end,
-        Guid? userId = null) =>
-        PostRawBookingAsync(
-            roomId.ToString(),
-            (userId ?? SeedTestData.AliceId).ToString(),
-            FormatUtc(start),
-            FormatUtc(end));
-
-    /// <summary>
-    /// Posts raw GUID and timestamp strings so malformed model-binding cases exercise the real JSON pipeline.
-    /// </summary>
-    /// <param name="roomId">Raw room ID string.</param>
-    /// <param name="userId">Raw user ID string.</param>
-    /// <param name="start">Raw start timestamp string.</param>
-    /// <param name="end">Raw end timestamp string.</param>
-    /// <returns>The completed HTTP response.</returns>
-    private async Task<HttpResponseMessage> PostRawBookingAsync(
-        string roomId,
-        string userId,
-        string start,
-        string end)
-    {
-        var json = JsonSerializer.Serialize(new { roomId, userId, startUtc = start, endUtc = end });
-        using var content = new StringContent(json, Encoding.UTF8, "application/json");
-        return await _client.PostAsync("/v1/bookings", content);
-    }
-
-    /// <summary>
-    /// Asserts a 201 response, exact relative Location, locked JSON shape, parent values, and expected ordered upcoming slots.
+    /// Delegates complete 201 validation to the shared created-response helper with this fixture's room, user, and clock.
     /// </summary>
     /// <param name="response">POST response to inspect.</param>
     /// <param name="roomId">Expected room ID.</param>
@@ -633,27 +597,15 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     /// <param name="end">Expected parent end.</param>
     /// <param name="expectedSlots">Expected ordered child ranges.</param>
     /// <returns>A parsed response document owned by the caller.</returns>
-    private async Task<JsonDocument> ReadCreatedBookingAsync(
+    private Task<JsonDocument> ReadCreatedBookingAsync(
         HttpResponseMessage response,
         Guid roomId,
         DateTimeOffset start,
         DateTimeOffset end,
-        params (DateTimeOffset Start, DateTimeOffset End)[] expectedSlots)
-    {
-        var document = await ReadBookingResponseAsync(
-            response, HttpStatusCode.Created, roomId, start, end, expectedSlots);
-        try
-        {
-            var bookingId = document.RootElement.GetProperty("bookingId").GetGuid();
-            Assert.Equal($"/v1/bookings/{bookingId}", response.Headers.Location?.OriginalString);
-            return document;
-        }
-        catch
-        {
-            document.Dispose();
-            throw;
-        }
-    }
+        params (DateTimeOffset Start, DateTimeOffset End)[] expectedSlots) =>
+        ReadCreatedDocumentAsync(
+            response, roomId, RoomName(roomId), SeedTestData.AliceId, "Alice",
+            start, end, _fixture.Factory.FakeTime.GetUtcNow(), expectedSlots);
 
     /// <summary>
     /// Asserts a 200 GET response with the same locked parent and ordered upcoming-slot contract used for POST.
@@ -688,7 +640,7 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Reads and validates the shared HTTP status, JSON content type, and BookingResponse payload contract.
+    /// Delegates shared status, media-type, and upcoming BookingResponse validation to the common response helper.
     /// </summary>
     /// <param name="response">Completed booking HTTP response.</param>
     /// <param name="expectedStatus">Expected HTTP status code (201 or 200).</param>
@@ -697,115 +649,16 @@ public sealed class BookingsEndpointTests : IAsyncLifetime
     /// <param name="end">Expected parent end.</param>
     /// <param name="expectedSlots">Expected ordered child ranges.</param>
     /// <returns>A parsed JSON document owned by the caller.</returns>
-    private async Task<JsonDocument> ReadBookingResponseAsync(
+    private Task<JsonDocument> ReadBookingResponseAsync(
         HttpResponseMessage response,
         HttpStatusCode expectedStatus,
         Guid roomId,
         DateTimeOffset start,
         DateTimeOffset end,
-        IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> expectedSlots)
-    {
-        Assert.Equal(expectedStatus, response.StatusCode);
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        var document = await ReadJsonAsync(response);
-        try
-        {
-            AssertBookingRoot(document.RootElement, roomId, start, end, expectedSlots);
-            return document;
-        }
-        catch
-        {
-            document.Dispose();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Asserts every locked BookingResponse and BookingSlotResponse field, exact UTC strings, and upcoming lifecycle status.
-    /// </summary>
-    /// <param name="root">Booking JSON object.</param>
-    /// <param name="roomId">Expected room ID.</param>
-    /// <param name="start">Expected parent start.</param>
-    /// <param name="end">Expected parent end.</param>
-    /// <param name="expectedSlots">Expected ordered child ranges.</param>
-    private void AssertBookingRoot(
-        JsonElement root,
-        Guid roomId,
-        DateTimeOffset start,
-        DateTimeOffset end,
-        IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> expectedSlots)
-    {
-        AssertExactProperties(
-            root,
-            "bookingId", "roomId", "roomName", "bookedByUserId", "bookedByUserName",
-            "startUtc", "endUtc", "createdAtUtc", "status", "slots");
-        Assert.NotEqual(Guid.Empty, root.GetProperty("bookingId").GetGuid());
-        Assert.Equal(roomId, root.GetProperty("roomId").GetGuid());
-        Assert.Equal(RoomName(roomId), root.GetProperty("roomName").GetString());
-        Assert.Equal(SeedTestData.AliceId, root.GetProperty("bookedByUserId").GetGuid());
-        Assert.Equal("Alice", root.GetProperty("bookedByUserName").GetString());
-        Assert.Equal(FormatUtc(start), root.GetProperty("startUtc").GetString());
-        Assert.Equal(FormatUtc(end), root.GetProperty("endUtc").GetString());
-        Assert.Equal(
-            FormatUtc(_fixture.Factory.FakeTime.GetUtcNow()),
-            root.GetProperty("createdAtUtc").GetString());
-        Assert.Equal("Upcoming", root.GetProperty("status").GetString());
-
-        var slots = root.GetProperty("slots");
-        Assert.Equal(JsonValueKind.Array, slots.ValueKind);
-        Assert.Equal(expectedSlots.Count, slots.GetArrayLength());
-        var slotIds = new HashSet<Guid>();
-        for (var index = 0; index < expectedSlots.Count; index++)
-        {
-            var slot = slots[index];
-            AssertExactProperties(slot, "bookingSlotId", "dateUtc", "startUtc", "endUtc", "status");
-            var slotId = slot.GetProperty("bookingSlotId").GetGuid();
-            Assert.NotEqual(Guid.Empty, slotId);
-            Assert.True(slotIds.Add(slotId), "Slot IDs must be unique.");
-            Assert.Equal(
-                expectedSlots[index].Start.ToString("yyyy-MM-dd"),
-                slot.GetProperty("dateUtc").GetString());
-            Assert.Equal(FormatUtc(expectedSlots[index].Start), slot.GetProperty("startUtc").GetString());
-            Assert.Equal(FormatUtc(expectedSlots[index].End), slot.GetProperty("endUtc").GetString());
-            Assert.Equal("Upcoming", slot.GetProperty("status").GetString());
-            if (index > 0)
-            {
-                Assert.True(expectedSlots[index - 1].Start < expectedSlots[index].Start);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Asserts the complete RFC 7807 conflict contract, ordered timestamp-only windows, and raw-body identity privacy.
-    /// </summary>
-    /// <param name="response">Conflict response to inspect.</param>
-    /// <param name="expectedWindows">Expected occupied windows in deterministic order.</param>
-    /// <returns>A task representing the asynchronous assertions.</returns>
-    private static async Task AssertConflictAsync(
-        HttpResponseMessage response,
-        params (DateTimeOffset Start, DateTimeOffset End)[] expectedWindows)
-    {
-        var (document, body) = await ReadProblemAsync(
-            response, HttpStatusCode.Conflict, "Conflict", "/v1/bookings");
-        using (document)
-        {
-            var conflicts = document.RootElement.GetProperty("conflicts");
-            Assert.Equal(JsonValueKind.Array, conflicts.ValueKind);
-            Assert.Equal(expectedWindows.Length, conflicts.GetArrayLength());
-            for (var index = 0; index < expectedWindows.Length; index++)
-            {
-                var conflict = conflicts[index];
-                AssertExactProperties(conflict, "startUtc", "endUtc");
-                Assert.Equal(FormatUtc(expectedWindows[index].Start), conflict.GetProperty("startUtc").GetString());
-                Assert.Equal(FormatUtc(expectedWindows[index].End), conflict.GetProperty("endUtc").GetString());
-            }
-
-            Assert.DoesNotContain(SeedTestData.AliceId.ToString(), body, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("Alice", body, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("bookedByUserId", body, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("bookedByUserName", body, StringComparison.OrdinalIgnoreCase);
-        }
-    }
+        IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> expectedSlots) =>
+        ReadBookingDocumentAsync(
+            response, expectedStatus, roomId, RoomName(roomId), SeedTestData.AliceId, "Alice",
+            start, end, _fixture.Factory.FakeTime.GetUtcNow(), expectedSlots);
 
     /// <summary>
     /// Asserts a 400 ProblemDetails response and a required validation-message substring.

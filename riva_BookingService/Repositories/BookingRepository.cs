@@ -80,6 +80,13 @@ public sealed class BookingRepository : IBookingRepository
         ORDER BY slot_start_utc ASC, slot_end_utc ASC;
         """;
 
+    private const string LockRoomForCreationSql = """
+        SELECT room_id
+        FROM rooms
+        WHERE room_id = @RoomId
+        FOR UPDATE;
+        """;
+
     private const string LockBookingSql = """
         SELECT booking_id AS "BookingId",
                booking_start_utc AS "BookingStartUtc",
@@ -165,6 +172,17 @@ public sealed class BookingRepository : IBookingRepository
 
         try
         {
+            // PostgreSQL can otherwise deadlock concurrent multi-row GiST inserts even
+            // when each transaction inserts its own slots in chronological order.
+            // Locking only the target room gives all its creations one lock order;
+            // unrelated rooms retain independent concurrency and GiST remains the
+            // authoritative half-open occupancy constraint.
+            await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(
+                LockRoomForCreationSql,
+                new { booking.RoomId },
+                transaction: transaction,
+                cancellationToken: cancellationToken));
+
             const string insertBookingSql = """
                 INSERT INTO bookings
                     (booking_id, room_id, booked_by_user_id, booking_start_utc, booking_end_utc,
@@ -208,6 +226,7 @@ public sealed class BookingRepository : IBookingRepository
         {
             await transaction.RollbackAsync(CancellationToken.None);
             var conflicts = await GetConflictingSlotsAsync(
+                connection,
                 booking.RoomId,
                 booking.BookingStartUtc,
                 booking.BookingEndUtc,
@@ -498,18 +517,19 @@ public sealed class BookingRepository : IBookingRepository
     /// <summary>
     /// Queries every active persisted slot overlapping the requested half-open range without reading user identity.
     /// </summary>
+    /// <param name="connection">Already-open, post-rollback PostgreSQL connection reused to avoid nested pool checkout.</param>
     /// <param name="roomId">Room whose occupied windows should be returned.</param>
     /// <param name="startUtc">Inclusive requested start instant.</param>
     /// <param name="endUtc">Exclusive requested end instant.</param>
     /// <param name="cancellationToken">Token used to cancel the fresh post-rollback query.</param>
     /// <returns>Actual occupied slots ordered by ascending start and then end timestamps.</returns>
-    private async Task<IReadOnlyList<BookingSlot>> GetConflictingSlotsAsync(
+    private static async Task<IReadOnlyList<BookingSlot>> GetConflictingSlotsAsync(
+        NpgsqlConnection connection,
         Guid roomId,
         DateTimeOffset startUtc,
         DateTimeOffset endUtc,
         CancellationToken cancellationToken)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         var slots = await connection.QueryAsync<BookingSlot>(new CommandDefinition(
             SelectConflictingSlotsSql,
             new { RoomId = roomId, StartUtc = startUtc, EndUtc = endUtc },
