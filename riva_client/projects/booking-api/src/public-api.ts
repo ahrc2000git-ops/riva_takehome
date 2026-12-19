@@ -1,4 +1,6 @@
-// Sole public entry point for Riva API contracts, RxJS services, helpers, and cancellation UI.
+// Sole public entry point for Riva API configuration, contracts, RxJS services, helpers, and cancellation UI.
+
+export { API_BASE_URL } from './lib/api-base-url.token';
 
 export type { RoomResponse } from './lib/models/room-response';
 export type { PagedResponse } from './lib/models/paged-response';

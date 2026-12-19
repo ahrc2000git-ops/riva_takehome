@@ -1,12 +1,15 @@
 // RxJS HTTP contracts for active, user, past, creation, and two-tier booking cancellation routes.
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Injectable } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
+import { API_BASE_URL } from '../api-base-url.token';
 import type { BookingResponse } from '../models/booking-response';
 import type { CreateBookingRequest } from '../models/create-booking-request';
 
 @Injectable({ providedIn: 'root' })
 export class BookingsApiService {
+  private readonly apiBaseUrl = inject(API_BASE_URL).replace(/\/+$/, '');
+
   /**
    * Creates the booking API service with Angular's configured HTTP client.
    * Inputs: the injected HttpClient. Output: a stateless booking endpoint service.
@@ -22,7 +25,7 @@ export class BookingsApiService {
     let params = new HttpParams();
     params = BookingsApiService.withOptionalParam(params, 'date', date);
     params = BookingsApiService.withOptionalParam(params, 'roomId', roomId);
-    return this.http.get<BookingResponse[]>('/v1/bookings', { params });
+    return this.http.get<BookingResponse[]>(`${this.apiBaseUrl}/v1/bookings`, { params });
   }
 
   /**
@@ -30,7 +33,7 @@ export class BookingsApiService {
    * Inputs: the userId path value. Output: an Observable of that user's API booking responses.
    */
   getUserBookings(userId: string): Observable<BookingResponse[]> {
-    return this.http.get<BookingResponse[]>(`/v1/users/${encodeURIComponent(userId)}/bookings`);
+    return this.http.get<BookingResponse[]>(`${this.apiBaseUrl}/v1/users/${encodeURIComponent(userId)}/bookings`);
   }
 
   /**
@@ -45,7 +48,7 @@ export class BookingsApiService {
     params = BookingsApiService.withOptionalParam(params, 'roomId', filters?.roomId);
     params = BookingsApiService.withOptionalParam(params, 'userId', filters?.userId);
     params = BookingsApiService.withOptionalParam(params, 'date', filters?.date);
-    return this.http.get<BookingResponse[]>('/v1/bookings/past', { params });
+    return this.http.get<BookingResponse[]>(`${this.apiBaseUrl}/v1/bookings/past`, { params });
   }
 
   /**
@@ -53,7 +56,7 @@ export class BookingsApiService {
    * Inputs: roomId, userId, startUtc, and endUtc. Output: the created booking response Observable.
    */
   createBooking(request: CreateBookingRequest): Observable<BookingResponse> {
-    return this.http.post<BookingResponse>('/v1/bookings', request);
+    return this.http.post<BookingResponse>(`${this.apiBaseUrl}/v1/bookings`, request);
   }
 
   /**
@@ -61,7 +64,7 @@ export class BookingsApiService {
    * Inputs: the bookingId path value. Output: an Observable<void> supporting an empty 204 response.
    */
   cancelBooking(bookingId: string): Observable<void> {
-    return this.http.delete<void>(`/v1/bookings/${encodeURIComponent(bookingId)}`);
+    return this.http.delete<void>(`${this.apiBaseUrl}/v1/bookings/${encodeURIComponent(bookingId)}`);
   }
 
   /**
@@ -69,7 +72,7 @@ export class BookingsApiService {
    * Inputs: encoded bookingId and slotId path values. Output: an Observable<void> supporting 204.
    */
   cancelBookingSlot(bookingId: string, slotId: string): Observable<void> {
-    const path = `/v1/bookings/${encodeURIComponent(bookingId)}/slots/${encodeURIComponent(slotId)}`;
+    const path = `${this.apiBaseUrl}/v1/bookings/${encodeURIComponent(bookingId)}/slots/${encodeURIComponent(slotId)}`;
     return this.http.delete<void>(path);
   }
 

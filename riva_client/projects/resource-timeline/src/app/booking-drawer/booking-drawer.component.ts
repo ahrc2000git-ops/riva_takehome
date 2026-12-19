@@ -1,4 +1,4 @@
-// Non-modal booking editor with validation, advisory occupancy ghosts, exact creation DTOs, and privacy-safe errors.
+// Non-modal booking editor with API-authoritative submission, advisory ghosts, exact DTOs, and privacy-safe errors.
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectorRef,
@@ -55,7 +55,6 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
   startTime = '';
   endDate = '';
   endTime = '';
-  validationMessages: string[] = [];
   creationError: ApiProblemError | null = null;
   conflicts: BookingConflictWindow[] = [];
 
@@ -80,7 +79,6 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
       this.pending = false;
       this.creationError = null;
       this.conflicts = [];
-      this.validationMessages = [];
       if (this.selection === null) {
         this.ghostState = 'idle';
         this.ghostChanged.emit(null);
@@ -110,7 +108,7 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
 
   /**
    * Applies one native date/time/room edit, clears stale errors, and recomputes the live ghost.
-   * Inputs: control field name and native input/change event. Output: updated control state and validation feedback.
+   * Inputs: control field name and native input/change event. Output: updated control state and advisory ghost.
    */
   onControlEdit(field: 'roomId' | 'startDate' | 'startTime' | 'endDate' | 'endTime', event: Event): void {
     const value = (event.target as HTMLInputElement | HTMLSelectElement).value;
@@ -121,8 +119,8 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Validates and submits exactly one active-user creation DTO while preventing duplicate submissions.
-   * Inputs: current native control values. Output: one POST, retained editable errors, or success output and closed drawer.
+   * Submits every structurally complete range to the API while guarding missing prerequisites and duplicates.
+   * Inputs: current native controls and active user. Output: one POST, a guarded no-op, or retained API errors.
    */
   submit(): void {
     if (this.pending || !this.isOpen) {
@@ -132,25 +130,14 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
     this.creationError = null;
     this.conflicts = [];
     const range = this.currentRange();
-    if (range === null) {
-      this.validationMessages = ['Complete valid UTC room, start, and end fields before creating a booking.'];
+    if (range === null || this.activeUser === null) {
       this.ghostState = 'invalid';
-      return;
-    }
-
-    this.validationMessages = BookingValidationHelper.validateBooking(range.startUtc, range.endUtc, this.nowUtc);
-    if (this.activeUser === null || this.roomId.length === 0) {
-      this.validationMessages = [...this.validationMessages, 'Select a room and active user.'];
-    }
-    if (this.validationMessages.length > 0) {
-      this.ghostState = 'invalid';
-      this.emitGhost(range);
       return;
     }
 
     const request: CreateBookingRequest = {
       roomId: this.roomId,
-      userId: this.activeUser!.userId,
+      userId: this.activeUser.userId,
       startUtc: UtcTimeHelper.formatUtc(range.startUtc),
       endUtc: UtcTimeHelper.formatUtc(range.endUtc),
     };
@@ -180,7 +167,6 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
     this.isOpen = false;
     this.pending = false;
     this.ghostState = 'idle';
-    this.validationMessages = [];
     this.creationError = null;
     this.conflicts = [];
     this.ghostChanged.emit(null);
@@ -188,8 +174,8 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Revalidates the edited range and marks it invalid, occupied, or available using all loaded active slots.
-   * Inputs: current controls, explicit now, room, and active bookings. Output: updated ghost state and preview emission.
+   * Marks the advisory timeline ghost invalid, occupied, or available without generating drawer feedback.
+   * Inputs: current controls, explicit now, room, and active bookings. Output: ghost state and preview emission only.
    */
   private refreshGhost(): void {
     if (!this.isOpen) {
@@ -199,17 +185,13 @@ export class BookingDrawerComponent implements OnChanges, OnDestroy {
     }
     const range = this.currentRange();
     if (range === null) {
-      this.validationMessages = ['Complete all UTC start and end fields with valid values.'];
       this.ghostState = 'invalid';
       this.ghostChanged.emit(null);
       return;
     }
 
-    this.validationMessages = BookingValidationHelper.validateBooking(range.startUtc, range.endUtc, this.nowUtc);
-    if (this.activeUser === null) {
-      this.validationMessages = [...this.validationMessages, 'Select an active user before creating a booking.'];
-    }
-    if (this.validationMessages.length > 0) {
+    const domainMessages = BookingValidationHelper.validateBooking(range.startUtc, range.endUtc, this.nowUtc);
+    if (domainMessages.length > 0 || this.activeUser === null) {
       this.ghostState = 'invalid';
       this.emitGhost(range);
       return;

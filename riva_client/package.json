@@ -9,7 +9,7 @@
     "test:api": "ng test booking-api --watch=false",
     "build:all": "npm run build:api && ng build resource-timeline",
     "test:all": "npm run test:api && ng test resource-timeline --watch=false",
-    "start:timeline": "ng serve resource-timeline --port 4200 --proxy-config proxy.conf.json"
+    "start:timeline": "ng serve resource-timeline --port 4200"
   },
   "dependencies": {
     "@angular/common": "22.3.4",

@@ -7,10 +7,6 @@ form { display: grid; gap: 1rem; }
 label { display: grid; gap: .4rem; color: #344b5c; font-size: .875rem; font-weight: 650; }
 input, select { min-height: 2.75rem; border: 1px solid #c9d4dd; border-radius: .55rem; padding: .55rem .7rem; background: #fff; color: #152b3c; font: inherit; }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; }
-.ghost-preview { display: grid; gap: .2rem; padding: .85rem; border-radius: .65rem; font-size: .875rem; border: 1px solid; }
-.ghost-preview--available { background: #e7f7ed; border-color: #62ad7e; color: #155c35; }
-.ghost-preview--occupied { background: #fff0ef; border-color: #d67a73; color: #8c2821; }
-.ghost-preview--invalid { background: #f1f3f5; border-color: #a8b2ba; color: #4c5962; }
 .drawer-alert { padding: .85rem; border-left: 4px solid #bd4c44; background: #fff3f2; color: #762a25; }
 .drawer-alert p { margin: .35rem 0; }
 .drawer-alert ul { padding-left: 1.2rem; overflow-wrap: anywhere; }

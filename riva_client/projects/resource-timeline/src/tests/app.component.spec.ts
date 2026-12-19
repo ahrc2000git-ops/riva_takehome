@@ -1,4 +1,4 @@
-// Integration tests for API-driven shell state, unique rooms/ruler DOM, ownership privacy, refresh, and retry banners.
+// Integration tests for direct API URLs, exact shell ProblemDetails, unique rooms/ruler DOM, privacy, refresh, and retry.
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -25,11 +25,11 @@ describe('AppComponent', () => {
   function renderApp(roomResponse: RoomResponse[] = rooms, bookings: BookingResponse[] = []): void {
     fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
-    http.expectOne('/v1/users').flush(users);
-    http.expectOne('/v1/rooms?page=1&pageSize=50').flush({
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/rooms?page=1&pageSize=50').flush({
       items: roomResponse, page: 1, pageSize: 50, totalCount: roomResponse.length, totalPages: 1,
     });
-    const occupancy = http.expectOne((request) => request.url === '/v1/bookings' && request.method === 'GET');
+    const occupancy = http.expectOne((request) => request.url === 'http://localhost:5050/v1/bookings' && request.method === 'GET');
     expect(occupancy.request.params.keys()).toEqual([]);
     occupancy.flush(bookings);
     flushScopedBookings();
@@ -38,14 +38,14 @@ describe('AppComponent', () => {
 
   /** Completes any currently requested active-user booking lists. Inputs: none. Output: empty scoped lists. */
   function flushScopedBookings(): void {
-    for (const request of http.match((candidate) => /^\/v1\/users\/[^/]+\/bookings$/.test(candidate.url))) {
+    for (const request of http.match((candidate) => /^http:\/\/localhost:5050\/v1\/users\/[^/]+\/bookings$/.test(candidate.url))) {
       request.flush([]);
     }
   }
 
   /** Expects and completes one unfiltered all-active occupancy reload. Inputs: optional API bookings. Output: detected refreshed timeline. */
   function flushOccupancyRefresh(bookings: BookingResponse[] = []): void {
-    const occupancy = http.expectOne((request) => request.url === '/v1/bookings' && request.method === 'GET');
+    const occupancy = http.expectOne((request) => request.url === 'http://localhost:5050/v1/bookings' && request.method === 'GET');
     expect(occupancy.request.params.keys()).toEqual([]);
     occupancy.flush(bookings);
     fixture.detectChanges();
@@ -232,8 +232,8 @@ describe('AppComponent', () => {
   it.each(['network', 'server'] as const)('shows a friendly accessible %s failure banner and retries the failed load', (failure) => {
     fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
-    http.expectOne('/v1/users').flush(users);
-    const roomsRequest = http.expectOne('/v1/rooms?page=1&pageSize=50');
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
+    const roomsRequest = http.expectOne('http://localhost:5050/v1/rooms?page=1&pageSize=50');
     if (failure === 'network') {
       roomsRequest.error(new ProgressEvent('error'));
     } else {
@@ -241,7 +241,7 @@ describe('AppComponent', () => {
         status: 503, statusText: 'Unavailable',
       });
     }
-    http.expectOne((request) => request.url === '/v1/bookings' && request.method === 'GET').flush([]);
+    http.expectOne((request) => request.url === 'http://localhost:5050/v1/bookings' && request.method === 'GET').flush([]);
     flushScopedBookings();
     fixture.detectChanges();
 
@@ -251,7 +251,7 @@ describe('AppComponent', () => {
       .find((button) => /Retry/i.test(button.textContent ?? ''));
     expect(retry).toBeDefined();
     retry!.click();
-    http.expectOne('/v1/rooms?page=1&pageSize=50').flush({
+    http.expectOne('http://localhost:5050/v1/rooms?page=1&pageSize=50').flush({
       items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1,
     });
     fixture.detectChanges();
@@ -259,15 +259,71 @@ describe('AppComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('[data-testid="room-row"]')).toHaveLength(2);
   });
 
+  it.each([
+    { operation: 'users', status: 400, title: 'Users API rejected the request', detail: 'Exact users API detail.' },
+    { operation: 'rooms', status: 404, title: 'Rooms API missing', detail: 'Exact rooms API detail.' },
+    { operation: 'occupancy', status: 500, title: 'Occupancy API failed', detail: 'Exact occupancy API detail.' },
+  ])('renders exact $operation ProblemDetails title/detail for an initial $status failure', ({ operation, status, title, detail }) => {
+    fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const usersRequest = http.expectOne('http://localhost:5050/v1/users');
+    const roomsRequest = http.expectOne('http://localhost:5050/v1/rooms?page=1&pageSize=50');
+    const occupancyRequest = http.expectOne((request) =>
+      request.url === 'http://localhost:5050/v1/bookings' && request.method === 'GET');
+    const problem = { title, detail, instance: '/v1/bookings' };
+    const failure = { status, statusText: 'API failure' };
+
+    if (operation === 'users') {
+      roomsRequest.flush({ items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1 });
+      occupancyRequest.flush([]);
+      usersRequest.flush(problem, failure);
+    } else {
+      usersRequest.flush(users);
+      flushScopedBookings();
+      if (operation === 'rooms') {
+        occupancyRequest.flush([]);
+        roomsRequest.flush(problem, failure);
+      } else {
+        roomsRequest.flush({ items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1 });
+        occupancyRequest.flush(problem, failure);
+      }
+    }
+    fixture.detectChanges();
+
+    const banner = fixture.nativeElement.querySelector('[data-testid="load-error"][role="alert"]') as HTMLElement;
+    expect(banner.querySelector('strong')?.textContent).toBe(title);
+    expect(banner.querySelector('span')?.textContent).toBe(detail);
+  });
+
+  it('renders exact active-user-scoped ProblemDetails propagated through BookingsStateService', () => {
+    fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/rooms?page=1&pageSize=50').flush({
+      items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1,
+    });
+    http.expectOne((request) => request.url === 'http://localhost:5050/v1/bookings' && request.method === 'GET').flush([]);
+    http.expectOne('http://localhost:5050/v1/users/user-1/bookings').flush({
+      title: 'Scoped bookings unavailable',
+      detail: 'Exact scoped bookings API detail.',
+      instance: '/v1/users/user-1/bookings',
+    }, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+
+    const banner = fixture.nativeElement.querySelector('[data-testid="load-error"][role="alert"]') as HTMLElement;
+    expect(banner.querySelector('strong')?.textContent).toBe('Scoped bookings unavailable');
+    expect(banner.querySelector('span')?.textContent).toBe('Exact scoped bookings API detail.');
+  });
+
   it('refreshes both all-active occupancy and the current user bookings after drawer creation', () => {
     renderApp();
     const drawer = fixture.debugElement.query(By.directive(BookingDrawerComponent)).componentInstance as BookingDrawerComponent;
     drawer.bookingCreated.emit(createTestBooking());
 
-    const occupancy = http.expectOne((request) => request.url === '/v1/bookings' && request.method === 'GET');
+    const occupancy = http.expectOne((request) => request.url === 'http://localhost:5050/v1/bookings' && request.method === 'GET');
     expect(occupancy.request.params.keys()).toEqual([]);
     occupancy.flush([]);
-    const scoped = http.expectOne('/v1/users/user-1/bookings');
+    const scoped = http.expectOne('http://localhost:5050/v1/users/user-1/bookings');
     scoped.flush([]);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="load-error"]')).toBeNull();
@@ -283,8 +339,8 @@ describe('AppComponent', () => {
     const view = fixture.debugElement.query(By.directive(BookingsViewComponent)).componentInstance as BookingsViewComponent;
     view.refreshRequested.emit();
 
-    http.expectOne((request) => request.url === '/v1/bookings' && request.method === 'GET').flush([]);
-    http.expectOne('/v1/users/user-1/bookings').flush([]);
+    http.expectOne((request) => request.url === 'http://localhost:5050/v1/bookings' && request.method === 'GET').flush([]);
+    http.expectOne('http://localhost:5050/v1/users/user-1/bookings').flush([]);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="load-error"]')).toBeNull();
   });

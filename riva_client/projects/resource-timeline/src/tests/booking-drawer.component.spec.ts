@@ -1,8 +1,9 @@
-// Component coverage for non-modal editing, advisory ghosts, exact creation DTOs, pending, conflicts, and retry.
+// Component coverage for API-authoritative submission, advisory ghosts, exact DTOs, privacy-safe ProblemDetails, pending, and retry.
 import { HttpErrorResponse } from '@angular/common/http';
+import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookingsApiService } from 'booking-api';
 import type { BookingResponse, CreateBookingRequest } from 'booking-api';
 import {
@@ -11,8 +12,10 @@ import {
   createTestSlot,
   createTestUsers,
 } from '../../../booking-api/src/testing/booking-fixtures';
+import { configureHttpTesting } from '../../../booking-api/src/testing/http-testing';
 import { BookingDrawerComponent } from '../app/booking-drawer/booking-drawer.component';
 import type { BookingDrawerSelection } from '../app/booking-drawer/booking-drawer-selection';
+import type { BookingGhost } from '../app/booking-drawer/booking-ghost';
 
 const NOW = '2026-12-17T12:00:00Z';
 const OPEN_SELECTION: BookingDrawerSelection = {
@@ -37,6 +40,14 @@ function createButton(fixture: ComponentFixture<BookingDrawerComponent>): HTMLBu
   const button = buttons.find((candidate) => /Create booking/i.test(candidate.textContent ?? ''));
   expect(button).toBeDefined();
   return button!;
+}
+
+/** Asserts that no deleted frontend-generated status or validation banner is present. Inputs: fixture. Output: DOM assertions. */
+function expectNoFrontendDrawerFeedback(fixture: ComponentFixture<BookingDrawerComponent>): void {
+  expect(fixture.nativeElement.querySelector('[data-testid="drawer-ghost"]')).toBeNull();
+  expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+  expect(fixture.nativeElement.textContent).not.toContain('Valid selection required');
+  expect(fixture.nativeElement.textContent).not.toContain('Check the booking window');
 }
 
 describe('BookingDrawerComponent', () => {
@@ -83,15 +94,24 @@ describe('BookingDrawerComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('14:00');
   });
 
-  it('shows a text-labelled available green ghost for valid open input', () => {
+  it('emits an available advisory timeline ghost without rendering drawer status or validation feedback', () => {
     render();
-    const ghost = fixture.nativeElement.querySelector('[data-testid="drawer-ghost"]') as HTMLElement;
+    const ghosts: Array<BookingGhost | null> = [];
+    component.ghostChanged.subscribe((ghost) => ghosts.push(ghost));
+
+    setControl(fixture, 'startTime', '13:00');
+
     expect(component.ghostState).toBe('available');
-    expect(ghost.dataset['state']).toBe('available');
-    expect(ghost.textContent).toMatch(/available|open/i);
+    expect(ghosts.at(-1)).toEqual({
+      roomId: 'room-1',
+      startUtc: OPEN_SELECTION.startUtc,
+      endUtc: OPEN_SELECTION.endUtc,
+      state: 'available',
+    });
+    expectNoFrontendDrawerFeedback(fixture);
   });
 
-  it('shows a red occupied ghost for overlap outside the visible day using all loaded active slots', () => {
+  it('emits an occupied advisory ghost using off-day slots but shows no overlap alert before submission', () => {
     const conflicting = createTestBooking({
       startUtc: '2026-12-19T09:00:00Z', endUtc: '2026-12-19T12:00:00Z',
       slots: [createTestSlot({
@@ -101,14 +121,16 @@ describe('BookingDrawerComponent', () => {
     render({
       roomId: 'room-1', startUtc: '2026-12-19T10:00:00Z', endUtc: '2026-12-19T11:00:00Z',
     }, [conflicting]);
+    const ghosts: Array<BookingGhost | null> = [];
+    component.ghostChanged.subscribe((ghost) => ghosts.push(ghost));
+    setControl(fixture, 'startTime', '10:00');
 
-    const ghost = fixture.nativeElement.querySelector('[data-testid="drawer-ghost"]') as HTMLElement;
     expect(component.ghostState).toBe('occupied');
-    expect(ghost.dataset['state']).toBe('occupied');
-    expect(ghost.textContent).toMatch(/occupied|overlap/i);
+    expect(ghosts.at(-1)?.state).toBe('occupied');
+    expectNoFrontendDrawerFeedback(fixture);
   });
 
-  it('uses half-open ghost overlap, excludes cancelled slots, and never marks incomplete input green', () => {
+  it('uses half-open ghost overlap, excludes cancelled slots, and keeps incomplete input non-green without a banner', () => {
     const touching = createTestBooking({
       startUtc: OPEN_SELECTION.endUtc, endUtc: '2026-12-17T16:00:00Z',
       slots: [createTestSlot({
@@ -120,26 +142,43 @@ describe('BookingDrawerComponent', () => {
 
     setControl(fixture, 'endTime', '');
     expect(component.ghostState).toBe('invalid');
-    expect(fixture.nativeElement.querySelector('[data-testid="drawer-ghost"][data-state="available"]')).toBeNull();
-    expect(fixture.nativeElement.textContent).toMatch(/complete|required|valid|end/i);
+    expectNoFrontendDrawerFeedback(fixture);
   });
 
-  it('never presents an available green ghost without a current active user', () => {
+  it('keeps missing-active-user submission guarded without replacement frontend feedback', () => {
     render();
     fixture.componentRef.setInput('activeUser', null);
     fixture.detectChanges();
 
-    const ghost = fixture.nativeElement.querySelector('[data-testid="drawer-ghost"]') as HTMLElement;
     expect(component.ghostState).toBe('invalid');
-    expect(ghost.dataset['state']).toBe('invalid');
-    expect(ghost.dataset['state']).not.toBe('available');
-    expect(ghost.textContent).not.toMatch(/available\s*\/\s*open/i);
-    expect(fixture.nativeElement.textContent).toMatch(/active user/i);
+    expectNoFrontendDrawerFeedback(fixture);
+    component.submit();
+    expect(createBooking).not.toHaveBeenCalled();
+    expectNoFrontendDrawerFeedback(fixture);
+  });
+
+  it.each(['roomId', 'startDate', 'startTime', 'endDate', 'endTime'])(
+    'keeps a missing or unreadable %s prerequisite as a guarded no-op without a validation alert',
+    (control) => {
+      render();
+      setControl(fixture, control, control === 'startDate' ? 'not-a-date' : '');
+
+      component.submit();
+
+      expect(createBooking).not.toHaveBeenCalled();
+      expect(component.pending).toBe(false);
+      expectNoFrontendDrawerFeedback(fixture);
+    },
+  );
+
+  it('guards submission when the drawer is closed', () => {
+    render();
+    component.isOpen = false;
     component.submit();
     expect(createBooking).not.toHaveBeenCalled();
   });
 
-  it('keeps a locally occupied range red and non-green while its create request is pending', () => {
+  it('keeps a locally occupied range advisory and occupied while its create request is pending, but still POSTs', () => {
     const conflicting = createTestBooking({
       startUtc: OPEN_SELECTION.startUtc,
       endUtc: OPEN_SELECTION.endUtc,
@@ -154,10 +193,7 @@ describe('BookingDrawerComponent', () => {
     expect(createBooking).toHaveBeenCalledTimes(1);
     expect(component.pending).toBe(true);
     expect(component.ghostState).toBe('occupied');
-    const ghost = fixture.nativeElement.querySelector('[data-testid="drawer-ghost"]') as HTMLElement;
-    expect(ghost.dataset['state']).toBe('occupied');
-    expect(ghost.dataset['state']).not.toBe('available');
-    expect(ghost.textContent).toMatch(/occupied|overlap/i);
+    expectNoFrontendDrawerFeedback(fixture);
   });
 
   it('submits exactly one active-user DTO in exact minute-only uppercase-Z UTC format and blocks duplicate submits', () => {
@@ -177,6 +213,72 @@ describe('BookingDrawerComponent', () => {
     expect(createBooking).toHaveBeenCalledWith(expected);
     expect(createButton(fixture).disabled).toBe(true);
     expect(created).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: 'past start',
+      startDate: '2026-12-17', startTime: '11:00', endDate: '2026-12-17', endTime: '11:15',
+      startUtc: '2026-12-17T11:00:00Z', endUtc: '2026-12-17T11:15:00Z',
+    },
+    {
+      name: 'off-grid minutes',
+      startDate: '2026-12-17', startTime: '13:07', endDate: '2026-12-17', endTime: '14:00',
+      startUtc: '2026-12-17T13:07:00Z', endUtc: '2026-12-17T14:00:00Z',
+    },
+    {
+      name: 'reversed range',
+      startDate: '2026-12-17', startTime: '14:00', endDate: '2026-12-17', endTime: '13:00',
+      startUtc: '2026-12-17T14:00:00Z', endUtc: '2026-12-17T13:00:00Z',
+    },
+    {
+      name: 'equal range',
+      startDate: '2026-12-17', startTime: '13:00', endDate: '2026-12-17', endTime: '13:00',
+      startUtc: '2026-12-17T13:00:00Z', endUtc: '2026-12-17T13:00:00Z',
+    },
+    {
+      name: 'disallowed short duration',
+      startDate: '2026-12-17', startTime: '13:00', endDate: '2026-12-17', endTime: '13:05',
+      startUtc: '2026-12-17T13:00:00Z', endUtc: '2026-12-17T13:05:00Z',
+    },
+    {
+      name: 'disallowed long duration',
+      startDate: '2027-01-01', startTime: '13:00', endDate: '2027-01-20', endTime: '13:00',
+      startUtc: '2027-01-01T13:00:00Z', endUtc: '2027-01-20T13:00:00Z',
+    },
+    {
+      name: 'horizon violation',
+      startDate: '2027-06-01', startTime: '13:00', endDate: '2027-06-01', endTime: '14:00',
+      startUtc: '2027-06-01T13:00:00Z', endUtc: '2027-06-01T14:00:00Z',
+    },
+  ])('sends a structurally complete API-invalid $name to creation instead of blocking it locally', (example) => {
+    render();
+    setControl(fixture, 'startDate', example.startDate);
+    setControl(fixture, 'startTime', example.startTime);
+    setControl(fixture, 'endDate', example.endDate);
+    setControl(fixture, 'endTime', example.endTime);
+
+    component.submit();
+
+    expect(createBooking).toHaveBeenCalledExactlyOnceWith({
+      roomId: 'room-1',
+      userId: 'user-2',
+      startUtc: example.startUtc,
+      endUtc: example.endUtc,
+    });
+    expect(component.pending).toBe(true);
+  });
+
+  it('shows no frontend overlap or domain-validation alert for semantically invalid known-overlap input before an API response', () => {
+    const conflicting = createTestBooking({
+      startUtc: '2026-12-17T13:00:00Z', endUtc: '2026-12-17T14:00:00Z',
+      slots: [createTestSlot({ startUtc: '2026-12-17T13:00:00Z', endUtc: '2026-12-17T14:00:00Z' })],
+    });
+    render(OPEN_SELECTION, [conflicting]);
+    setControl(fixture, 'startTime', '11:07');
+    setControl(fixture, 'endTime', '11:08');
+
+    expectNoFrontendDrawerFeedback(fixture);
   });
 
   it('closes and clears ghost/pending state after 201 and emits the created booking for shared refresh', () => {
@@ -199,7 +301,28 @@ describe('BookingDrawerComponent', () => {
     expect(fixture.nativeElement.querySelector('aside')).toBeNull();
   });
 
-  it('retains entered values on privacy-safe structured 409 and lists every returned UTC conflict window', () => {
+  it.each([
+    { status: 400, title: 'API rejected the past start', detail: 'Exact API validation detail for 400.' },
+    { status: 404, title: 'API could not find the room', detail: 'Exact API not-found detail for 404.' },
+    { status: 500, title: 'API creation exploded', detail: 'Exact API server detail for 500.' },
+  ])('renders exact distinct body-provided $status ProblemDetails title/detail without paraphrasing', ({ status, title, detail }) => {
+    render();
+    component.submit();
+    createResponse.error(new HttpErrorResponse({
+      status,
+      error: { title, detail, instance: '/v1/bookings' },
+    }));
+    fixture.detectChanges();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.querySelector('strong')?.textContent).toBe(title);
+    expect(alert.querySelector('p')?.textContent).toBe(detail);
+    expect(alert.textContent).not.toContain('Check the booking window');
+    expect(component.isOpen).toBe(true);
+    expect(component.pending).toBe(false);
+  });
+
+  it('retains every entered value on privacy-safe structured 409 and lists all UTC conflict windows in response order', () => {
     render();
     component.submit();
     createResponse.error(new HttpErrorResponse({
@@ -216,20 +339,46 @@ describe('BookingDrawerComponent', () => {
 
     const aside = fixture.nativeElement.querySelector('aside') as HTMLElement;
     const alert = aside.querySelector('[role="alert"]') as HTMLElement;
-    expect(aside).not.toBeNull();
-    expect(alert.textContent).toContain('Room occupied');
-    expect(alert.textContent).toContain('Choose another UTC window.');
-    expect(alert.textContent).toContain('2026-12-17T13:00:00Z');
-    expect(alert.textContent).toContain('2026-12-17T13:30:00Z');
-    expect(alert.textContent).toContain('2026-12-17T13:45:00Z');
-    expect(alert.textContent).toContain('2026-12-17T14:15:00Z');
+    expect(alert.querySelector('strong')?.textContent).toBe('Room occupied');
+    expect(alert.querySelector('p')?.textContent).toBe('Choose another UTC window.');
+    const windows = Array.from(alert.querySelectorAll('li')).map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+    expect(windows).toEqual([
+      '2026-12-17T13:00:00Z → 2026-12-17T13:30:00Z',
+      '2026-12-17T13:45:00Z → 2026-12-17T14:15:00Z',
+    ]);
     expect(aside.textContent).not.toMatch(/Private One|private-id|bookedByUser/i);
+    expect((aside.querySelector('[name="roomId"]') as HTMLSelectElement).value).toBe('room-1');
+    expect((aside.querySelector('[name="startDate"]') as HTMLInputElement).value).toBe('2026-12-17');
     expect((aside.querySelector('[name="startTime"]') as HTMLInputElement).value).toBe('13:00');
+    expect((aside.querySelector('[name="endDate"]') as HTMLInputElement).value).toBe('2026-12-17');
     expect((aside.querySelector('[name="endTime"]') as HTMLInputElement).value).toBe('14:00');
     expect(component.pending).toBe(false);
   });
 
-  it.each([0, 500, 503])('keeps input open with a usable retry after status %i failure and clears stale errors on retry', (status) => {
+  it('uses only the generic transport ProblemDetails fallback for a body-less offline status-0 failure', () => {
+    render();
+    component.submit();
+    createResponse.error(new HttpErrorResponse({ status: 0, statusText: 'Unknown Error', error: null }));
+    fixture.detectChanges();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.querySelector('strong')?.textContent).toBe('Network connection unavailable');
+    expect(alert.querySelector('p')?.textContent).toBe(
+      'Could not connect to the server. Check your internet connection and retry.',
+    );
+    expect(alert.textContent).not.toMatch(/booking window|occupied|overlap|15-minute|future UTC/i);
+    const retry = alert.querySelector('button') as HTMLButtonElement;
+    expect(retry.textContent).toMatch(/Retry/i);
+
+    createResponse = new Subject<BookingResponse>();
+    retry.click();
+    fixture.detectChanges();
+    expect(createBooking).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+    expect((fixture.nativeElement.querySelector('[name="startTime"]') as HTMLInputElement).value).toBe('13:00');
+  });
+
+  it.each([500, 503])('keeps input open with a usable retry after status %i failure and clears stale errors on retry', (status) => {
     render();
     component.submit();
     createResponse.error(new HttpErrorResponse({ status, error: { title: 'Unavailable', detail: 'Please retry.' } }));
@@ -248,17 +397,7 @@ describe('BookingDrawerComponent', () => {
     expect((fixture.nativeElement.querySelector('[name="startTime"]') as HTMLInputElement).value).toBe('13:00');
   });
 
-  it('does not POST invalid input and preserves the drawer with readable validation feedback', () => {
-    render();
-    setControl(fixture, 'startTime', '12:00');
-    component.submit();
-    fixture.detectChanges();
-    expect(createBooking).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.querySelector('aside')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toMatch(/later than|current UTC/i);
-  });
-
-  it('dismisses temporary selection and ghost without a create request', () => {
+  it('dismisses temporary selection and advisory ghost without a create request', () => {
     render();
     const dismissed: void[] = [];
     component.dismissed.subscribe(() => dismissed.push(undefined));
@@ -272,5 +411,38 @@ describe('BookingDrawerComponent', () => {
     expect(dismissed).toHaveLength(1);
     expect(component.ghostState).toBe('idle');
     expect(fixture.nativeElement.querySelector('aside')).toBeNull();
+  });
+
+  describe('with the real BookingsApiService and Angular HTTP testing', () => {
+    let http: HttpTestingController;
+
+    beforeEach(() => {
+      TestBed.resetTestingModule();
+      configureHttpTesting();
+      TestBed.configureTestingModule({ imports: [BookingDrawerComponent] });
+      http = TestBed.inject(HttpTestingController);
+    });
+
+    afterEach(() => {
+      http.verify();
+    });
+
+    it('submits the drawer DTO through a real POST to the direct default absolute bookings URL', () => {
+      render();
+
+      component.submit();
+
+      const request = http.expectOne('http://localhost:5050/v1/bookings');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.urlWithParams).toBe('http://localhost:5050/v1/bookings');
+      expect(request.request.body).toEqual({
+        roomId: 'room-1',
+        userId: 'user-2',
+        startUtc: '2026-12-17T13:00:00Z',
+        endUtc: '2026-12-17T14:00:00Z',
+      });
+      request.flush(createTestBooking(), { status: 201, statusText: 'Created' });
+      expect(component.isOpen).toBe(false);
+    });
   });
 });

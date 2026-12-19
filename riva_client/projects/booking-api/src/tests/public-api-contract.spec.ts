@@ -1,7 +1,10 @@
-// Compile-time and runtime checks that every locked contract is available only from the public entry point.
+// Compile-time and runtime checks that every locked contract, including the root-provided API origin token, is public.
+import { InjectionToken } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import {
   ActiveUserStoreService,
+  API_BASE_URL,
   BookingsApiService,
   BookingValidationHelper,
   CancelBookingDialogComponent,
@@ -33,6 +36,17 @@ describe('booking-api public contracts', () => {
     expect(BookingValidationHelper).toBeTypeOf('function');
     expect(ProblemDetailsErrorParser).toBeTypeOf('function');
     expect(CancelBookingDialogComponent).toBeTypeOf('function');
+  });
+
+  it('publicly exports API_BASE_URL as a runtime root-provided token with an overridable direct default', () => {
+    expect(API_BASE_URL).toBeInstanceOf(InjectionToken);
+    expect(TestBed.inject(API_BASE_URL)).toBe('http://localhost:5050');
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: API_BASE_URL, useValue: 'https://api.example.test/' }],
+    });
+    expect(TestBed.inject(API_BASE_URL)).toBe('https://api.example.test/');
   });
 
   it('accepts the exact DTO field types, string timestamps, and generic pagination envelope', () => {

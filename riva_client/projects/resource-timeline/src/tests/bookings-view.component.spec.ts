@@ -1,10 +1,12 @@
-// Verifies per-day lifecycle chips and parent/selected-slot setup for the shared two-tier native cancellation dialog.
+// Verifies lifecycle chips and real shared-dialog composition, including direct DELETEs and exact API cancellation failures.
+import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookingsApiService, CancelBookingDialogComponent } from 'booking-api';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CancelBookingDialogComponent } from 'booking-api';
 import type { BookingResponse, BookingSlotResponse } from 'booking-api';
 import { createTestBooking, createTestSlot } from '../../../booking-api/src/testing/booking-fixtures';
+import { configureHttpTesting } from '../../../booking-api/src/testing/http-testing';
 import { BookingsViewComponent } from '../app/bookings/bookings-view.component';
 
 const NOW = '2026-12-17T12:00:00Z';
@@ -43,6 +45,7 @@ function daySlot(
 describe('BookingsViewComponent', () => {
   let fixture: ComponentFixture<BookingsViewComponent>;
   let component: BookingsViewComponent;
+  let http: HttpTestingController;
 
   /** Renders API parent/child data with deterministic now. Inputs: bookings. Output: detected component fixture. */
   function render(bookings: BookingResponse[]): void {
@@ -59,13 +62,13 @@ describe('BookingsViewComponent', () => {
   }
 
   beforeEach(() => {
-    TestBed.configureTestingModule({
-      imports: [BookingsViewComponent],
-      providers: [{
-        provide: BookingsApiService,
-        useValue: { cancelBooking: vi.fn(), cancelBookingSlot: vi.fn() },
-      }],
-    });
+    configureHttpTesting();
+    TestBed.configureTestingModule({ imports: [BookingsViewComponent] });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
   });
 
   it('renders parent room/time data and per-day Past, InProgress, and Upcoming chips using explicit now', () => {
@@ -137,6 +140,36 @@ describe('BookingsViewComponent', () => {
     const destructive = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
       .filter((button) => /Cancel Day|Cancel Booking|Cancel Entire/i.test(button.textContent ?? ''));
     expect(destructive).toEqual([]);
+  });
+
+  it('keeps the embedded shared dialog open with exact API cancellation title/detail after a direct DELETE failure', () => {
+    const slot = daySlot('single', '2026-12-18', 10, 12, 'Upcoming');
+    const booking = createTestBooking({ startUtc: slot.startUtc, endUtc: slot.endUtc, slots: [slot] });
+    render([booking]);
+    let refreshes = 0;
+    component.refreshRequested.subscribe(() => refreshes++);
+
+    clickButton(fixture, /^Cancel Booking$/);
+    const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+    const confirm = Array.from(dialog.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => /^Cancel Booking$/i.test(button.textContent?.trim() ?? ''));
+    expect(confirm).toBeDefined();
+    confirm!.click();
+
+    const request = http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`);
+    expect(request.request.method).toBe('DELETE');
+    request.flush({
+      title: 'Cancellation refused by API',
+      detail: 'Exact composed cancellation API detail.',
+      instance: `/v1/bookings/${booking.bookingId}`,
+    }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+
+    const alert = dialog.querySelector('[role="alert"]') as HTMLElement;
+    expect(dialog.open).toBe(true);
+    expect(alert.querySelector('strong')?.textContent).toBe('Cancellation refused by API');
+    expect(alert.querySelector('p')?.textContent).toBe('Exact composed cancellation API detail.');
+    expect(refreshes).toBe(0);
   });
 
   it('emits one shared refresh request on cancelCompleted without optimistic removal', () => {

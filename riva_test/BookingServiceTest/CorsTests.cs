@@ -64,7 +64,8 @@ public sealed class CorsTests : IDisposable
             builder.ConfigureAppConfiguration((_, config) =>
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["Cors:AllowedOrigins:0"] = "   "
+                    ["Cors:AllowedOrigins:0"] = "   ",
+                    ["Cors:AllowedOrigins:1"] = null
                 })));
         using var client = factory.CreateClient();
         using var request = CreatePreflightRequest("http://localhost:4200");

@@ -1,4 +1,4 @@
-// Component tests for derived lifecycle actions, native-dialog accessibility, owned DELETE requests, and retryable pending state.
+// Component tests for lifecycle actions, native-dialog accessibility, absolute DELETE requests, exact API errors, and retryable pending state.
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -214,7 +214,7 @@ describe('CancelBookingDialogComponent', () => {
     openDialog(fixture);
 
     findButton(fixture, /^Cancel Booking$/i)!.click();
-    const request = http.expectOne(`/v1/bookings/${booking.bookingId}`);
+    const request = http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`);
     expect(request.request.method).toBe('DELETE');
     expect(request.request.params.keys()).toEqual([]);
     request.flush(null, { status: 204, statusText: 'No Content' });
@@ -237,7 +237,7 @@ describe('CancelBookingDialogComponent', () => {
     openDialog(fixture);
 
     findButton(fixture, /^Cancel Only Selected Day$/i)!.click();
-    const request = http.expectOne(`/v1/bookings/${booking.bookingId}/slots/${slot.bookingSlotId}`);
+    const request = http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}/slots/${slot.bookingSlotId}`);
     expect(request.request.method).toBe('DELETE');
     expect(request.request.params.keys()).toEqual([]);
     request.flush(null, { status: 204, statusText: 'No Content' });
@@ -254,7 +254,7 @@ describe('CancelBookingDialogComponent', () => {
     openDialog(fixture);
 
     findButton(fixture, /^Cancel Entire Booking$/i)!.click();
-    const request = http.expectOne(`/v1/bookings/${booking.bookingId}`);
+    const request = http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`);
     expect(request.request.method).toBe('DELETE');
     request.flush(null, { status: 204, statusText: 'No Content' });
     expect(emitted).toEqual([{ scope: 'booking', bookingId: booking.bookingId, slotId: null }]);
@@ -274,9 +274,9 @@ describe('CancelBookingDialogComponent', () => {
 
     action.click();
     fixture.detectChanges();
-    const request = http.expectOne(`/v1/bookings/${booking.bookingId}`);
+    const request = http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`);
     action.click();
-    http.expectNone(`/v1/bookings/${booking.bookingId}`);
+    http.expectNone(`http://localhost:5050/v1/bookings/${booking.bookingId}`);
 
     expect(fixture.nativeElement.textContent).toMatch(/cancelling|canceling|pending/i);
     const allButtons = Array.from(dialog.querySelectorAll('button')) as HTMLButtonElement[];
@@ -307,8 +307,8 @@ describe('CancelBookingDialogComponent', () => {
     openDialog(fixture);
 
     findButton(fixture, /^Cancel Booking$/i)!.click();
-    http.expectOne(`/v1/bookings/${booking.bookingId}`).flush({
-      title: 'Conflict', detail: 'The room is occupied for this UTC window.',
+    http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`).flush({
+      title: 'Cancellation blocked by API', detail: 'Exact API cancellation detail.',
       conflicts: [{ startUtc: booking.startUtc, endUtc: booking.endUtc, bookedByUserName: 'Private' }],
     }, { status: 409, statusText: 'Conflict' });
     fixture.detectChanges();
@@ -316,8 +316,8 @@ describe('CancelBookingDialogComponent', () => {
     const dialog = getDialog(fixture);
     const alert = dialog.querySelector('[role="alert"]');
     expect(dialog.open).toBe(true);
-    expect(alert?.textContent).toContain('Conflict');
-    expect(alert?.textContent).toContain('The room is occupied for this UTC window.');
+    expect(alert?.querySelector('strong')?.textContent).toBe('Cancellation blocked by API');
+    expect(alert?.querySelector('p')?.textContent).toBe('Exact API cancellation detail.');
     expect(alert?.textContent).not.toContain('Private');
     expect(fixture.nativeElement.textContent).not.toMatch(/cancelling|canceling|pending/i);
     expect(findButton(fixture, /^Cancel Booking$/i)?.disabled).toBe(false);
@@ -325,10 +325,34 @@ describe('CancelBookingDialogComponent', () => {
     expect(emitted).toEqual([]);
 
     findButton(fixture, /^Cancel Booking$/i)!.click();
-    http.expectOne(`/v1/bookings/${booking.bookingId}`).flush(null, { status: 204, statusText: 'No Content' });
+    http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`).flush(null, { status: 204, statusText: 'No Content' });
     fixture.detectChanges();
     expect(dialog.open).toBe(false);
     expect(emitted).toEqual([{ scope: 'booking', bookingId: booking.bookingId, slotId: null }]);
+  });
+
+  it('keeps a failed selected-day cancellation open with the exact API title and detail', () => {
+    const slot = createTestSlot({
+      bookingSlotId: 'future-day', dateUtc: '2026-12-19',
+      startUtc: '2026-12-19T00:00:00Z', endUtc: '2026-12-20T00:00:00Z',
+    });
+    const booking = multiDayBooking('2026-12-18T10:00:00Z', '2026-12-20T11:00:00Z', [slot]);
+    renderDialog(booking, NOW, slot);
+    openDialog(fixture);
+
+    findButton(fixture, /^Cancel Only Selected Day$/i)!.click();
+    http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}/slots/${slot.bookingSlotId}`).flush({
+      title: 'Day cancellation rejected by API',
+      detail: 'Exact selected-day API failure detail.',
+    }, { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+
+    const dialog = getDialog(fixture);
+    const alert = dialog.querySelector('[role="alert"]');
+    expect(dialog.open).toBe(true);
+    expect(alert?.querySelector('strong')?.textContent).toBe('Day cancellation rejected by API');
+    expect(alert?.querySelector('p')?.textContent).toBe('Exact selected-day API failure detail.');
+    expect(findButton(fixture, /^Cancel Only Selected Day$/i)?.disabled).toBe(false);
   });
 
   it('keeps a later retry pending state free of the stale failure alert', () => {
@@ -338,7 +362,7 @@ describe('CancelBookingDialogComponent', () => {
     renderDialog(booking);
     openDialog(fixture);
     findButton(fixture, /^Cancel Booking$/i)!.click();
-    http.expectOne(`/v1/bookings/${booking.bookingId}`).flush({ detail: 'First failure' }, {
+    http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`).flush({ detail: 'First failure' }, {
       status: 500, statusText: 'Server Error',
     });
     fixture.detectChanges();
@@ -348,7 +372,7 @@ describe('CancelBookingDialogComponent', () => {
     fixture.detectChanges();
     expect(getDialog(fixture).querySelector('[role="alert"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('First failure');
-    http.expectOne(`/v1/bookings/${booking.bookingId}`).flush(null, { status: 204, statusText: 'No Content' });
+    http.expectOne(`http://localhost:5050/v1/bookings/${booking.bookingId}`).flush(null, { status: 204, statusText: 'No Content' });
   });
 
   it('Keep Booking dismisses without HTTP or completion emission', () => {

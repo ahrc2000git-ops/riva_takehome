@@ -1,4 +1,4 @@
-// Behavioral tests for explicit loading, memory-only selection, cache/retry semantics, concurrency, and normalized errors.
+// Behavioral tests for direct absolute users URLs, memory-only selection, cache/retry semantics, concurrency, and normalized errors.
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
@@ -27,7 +27,7 @@ describe('ActiveUserStoreService', () => {
     await expect(firstValueFrom(store.activeUser$)).resolves.toBeNull();
     await expect(firstValueFrom(store.isLoading$)).resolves.toBe(false);
     await expect(firstValueFrom(store.loadError$)).resolves.toBeNull();
-    http.expectNone('/v1/users');
+    http.expectNone('http://localhost:5050/v1/users');
 
     expect((store.users$ as unknown as { next?: unknown }).next).toBeUndefined();
     expect((store.activeUser$ as unknown as { next?: unknown }).next).toBeUndefined();
@@ -39,12 +39,12 @@ describe('ActiveUserStoreService', () => {
     const load = store.loadUsers();
 
     await expect(firstValueFrom(store.isLoading$)).resolves.toBe(false);
-    http.expectNone('/v1/users');
+    http.expectNone('http://localhost:5050/v1/users');
 
     const result = firstValueFrom(load);
     await expect(firstValueFrom(store.isLoading$)).resolves.toBe(true);
     const users = createTestUsers();
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await expect(result).resolves.toEqual(users);
     await expect(firstValueFrom(store.isLoading$)).resolves.toBe(false);
   });
@@ -57,7 +57,7 @@ describe('ActiveUserStoreService', () => {
 
     expect(loading).toEqual([false, true]);
     await expect(firstValueFrom(store.loadError$)).resolves.toBeNull();
-    const request = http.expectOne('/v1/users');
+    const request = http.expectOne('http://localhost:5050/v1/users');
     expect(request.request.method).toBe('GET');
     request.flush(users);
 
@@ -70,7 +70,7 @@ describe('ActiveUserStoreService', () => {
 
   it('keeps activeUser null for a successful empty response', async () => {
     const result = firstValueFrom(store.loadUsers());
-    http.expectOne('/v1/users').flush([]);
+    http.expectOne('http://localhost:5050/v1/users').flush([]);
     await expect(result).resolves.toEqual([]);
     await expect(firstValueFrom(store.activeUser$)).resolves.toBeNull();
   });
@@ -79,7 +79,7 @@ describe('ActiveUserStoreService', () => {
     const localSet = vi.spyOn(Storage.prototype, 'setItem');
     const load = firstValueFrom(store.loadUsers());
     const users = createTestUsers();
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await load;
 
     store.selectUser('user-2');
@@ -92,23 +92,23 @@ describe('ActiveUserStoreService', () => {
       await expect(firstValueFrom(store.users$)).resolves.toEqual(users);
     }
 
-    http.expectNone('/v1/users');
+    http.expectNone('http://localhost:5050/v1/users');
     expect(localSet).not.toHaveBeenCalled();
   });
 
   it('reuses a successful cache while forceReload bypasses it and preserves an existing selection', async () => {
     const users = createTestUsers();
     const initial = firstValueFrom(store.loadUsers());
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await initial;
     store.selectUser('user-2');
 
     await expect(firstValueFrom(store.loadUsers())).resolves.toEqual(users);
-    http.expectNone('/v1/users');
+    http.expectNone('http://localhost:5050/v1/users');
 
     const reloadedUsers = [users[0], users[1], { userId: 'user-4', name: 'Margaret' }];
     const reload = firstValueFrom(store.loadUsers(true));
-    http.expectOne('/v1/users').flush(reloadedUsers);
+    http.expectOne('http://localhost:5050/v1/users').flush(reloadedUsers);
     await expect(reload).resolves.toEqual(reloadedUsers);
     await expect(firstValueFrom(store.activeUser$)).resolves.toEqual(users[1]);
   });
@@ -116,24 +116,24 @@ describe('ActiveUserStoreService', () => {
   it('falls back to the first user when the selected user disappears on reload', async () => {
     const users = createTestUsers();
     const initial = firstValueFrom(store.loadUsers());
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await initial;
     store.selectUser('user-3');
 
     const remaining = [users[1], users[0]];
     const reload = firstValueFrom(store.retryLoadUsers());
-    http.expectOne('/v1/users').flush(remaining);
+    http.expectOne('http://localhost:5050/v1/users').flush(remaining);
     await reload;
     await expect(firstValueFrom(store.activeUser$)).resolves.toEqual(users[1]);
   });
 
   it('clears the selection when a forced reload returns an empty list', async () => {
     const initial = firstValueFrom(store.loadUsers());
-    http.expectOne('/v1/users').flush(createTestUsers());
+    http.expectOne('http://localhost:5050/v1/users').flush(createTestUsers());
     await initial;
 
     const reload = firstValueFrom(store.loadUsers(true));
-    http.expectOne('/v1/users').flush([]);
+    http.expectOne('http://localhost:5050/v1/users').flush([]);
     await reload;
     await expect(firstValueFrom(store.activeUser$)).resolves.toBeNull();
   });
@@ -147,7 +147,7 @@ describe('ActiveUserStoreService', () => {
       kind: 'server',
       retryable: true,
     });
-    http.expectOne('/v1/users').flush(
+    http.expectOne('http://localhost:5050/v1/users').flush(
       { title: 'Unavailable', detail: 'Please retry shortly.' },
       { status: 503, statusText: 'Unavailable' },
     );
@@ -165,7 +165,7 @@ describe('ActiveUserStoreService', () => {
     const retry = firstValueFrom(store.retryLoadUsers());
     await expect(firstValueFrom(store.loadError$)).resolves.toBeNull();
     await expect(firstValueFrom(store.isLoading$)).resolves.toBe(true);
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await expect(retry).resolves.toEqual(users);
     await expect(firstValueFrom(store.loadError$)).resolves.toBeNull();
     await expect(firstValueFrom(store.activeUser$)).resolves.toEqual(users[0]);
@@ -175,7 +175,7 @@ describe('ActiveUserStoreService', () => {
   it('preserves cached users and selection after a failed reload without poisoning later retries', async () => {
     const users = createTestUsers();
     const initial = firstValueFrom(store.loadUsers());
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await initial;
     store.selectUser('user-2');
 
@@ -185,14 +185,14 @@ describe('ActiveUserStoreService', () => {
       kind: 'network',
       retryable: true,
     });
-    http.expectOne('/v1/users').error(new ProgressEvent('error'));
+    http.expectOne('http://localhost:5050/v1/users').error(new ProgressEvent('error'));
     await failureAssertion;
     await expect(firstValueFrom(store.users$)).resolves.toEqual(users);
     await expect(firstValueFrom(store.activeUser$)).resolves.toEqual(users[1]);
     await expect(firstValueFrom(store.loadError$)).resolves.toMatchObject({ kind: 'network' });
 
     const retry = firstValueFrom(store.loadUsers());
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await expect(retry).resolves.toEqual(users);
     await expect(firstValueFrom(store.activeUser$)).resolves.toEqual(users[1]);
     await expect(firstValueFrom(store.loadError$)).resolves.toBeNull();
@@ -204,7 +204,7 @@ describe('ActiveUserStoreService', () => {
     const second = firstValueFrom(store.loadUsers());
     const third = firstValueFrom(store.retryLoadUsers());
 
-    const requests = http.match('/v1/users');
+    const requests = http.match('http://localhost:5050/v1/users');
     expect(requests).toHaveLength(1);
     requests[0].flush(users);
     await expect(Promise.all([first, second, third])).resolves.toEqual([users, users, users]);
@@ -215,12 +215,12 @@ describe('ActiveUserStoreService', () => {
     const second = firstValueFrom(store.loadUsers());
     const firstFailure = expect(first).rejects.toMatchObject({ kind: 'server', status: 500 });
     const secondFailure = expect(second).rejects.toMatchObject({ kind: 'server', status: 500 });
-    http.expectOne('/v1/users').flush(null, { status: 500, statusText: 'Server Error' });
+    http.expectOne('http://localhost:5050/v1/users').flush(null, { status: 500, statusText: 'Server Error' });
     await Promise.all([firstFailure, secondFailure]);
 
     const users = createTestUsers();
     const retry = firstValueFrom(store.loadUsers());
-    http.expectOne('/v1/users').flush(users);
+    http.expectOne('http://localhost:5050/v1/users').flush(users);
     await expect(retry).resolves.toEqual(users);
     await expect(firstValueFrom(store.activeUser$)).resolves.toEqual(users[0]);
   });
