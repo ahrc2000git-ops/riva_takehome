@@ -1,7 +1,7 @@
 # Frontend Grilling & Design Session — Riva Angular Clients
 
 > **Source Inputs:** `docs/UI-requirements/Initial Requirements.rtf`, `docs/UI-requirements/v4-multi-room-timeline-drawer.html`, `docs/UI-requirements/v5-boutique-stay-finder.html`, live `.NET 10` backend contract (`docs/Coding-Requirements/Grilling-Session.md`, `docs/GLOSSARY.md`, `docs/adr/0001`–`0004`).  
-> **Backend API Base:** `http://localhost:5050` (proxied via Angular `proxy.conf.json` `/v1` → `http://localhost:5050`).  
+> **Backend API Base:** `http://localhost:5050` (called directly from Angular via `API_BASE_URL` token; `riva_BookingService/appsettings.json` permits both `http://localhost:4200` and `http://localhost:4201` via CORS — no dev proxy).  
 > **Scope:** Two separate Angular applications (`projects/resource-timeline` and `projects/riva-stays`) plus one shared `projects/booking-api` library inside a single Angular CLI multi-project workspace in `riva_client/`, plus Playwright E2E tests in `riva_test/BookingClientTest/`.  
 > **Deferred Scope:** Air Fleet Dispatcher (`v7-fleet-charter-rental.html`) is explicitly paused/deferred for a future phase.
 
@@ -67,7 +67,7 @@
 ---
 
 ## Shared Understanding Summary (Locked)
-1. **Workspace:** `riva_client/` multi-project Angular CLI workspace with `projects/booking-api`, `projects/resource-timeline` (`:4200`), and `projects/riva-stays` (`:4201`), sharing `proxy.conf.json` (`/v1` → `http://localhost:5050`).
+1. **Workspace:** `riva_client/` multi-project Angular CLI workspace with `projects/booking-api`, `projects/resource-timeline` (`:4200`), and `projects/riva-stays` (`:4201`), calling `http://localhost:5050` directly via `API_BASE_URL` (no dev proxy; CORS allows `:4200` and `:4201`).
 2. **State & HTTP:** Angular standalone components + **RxJS Observables** (`HttpClient`, `BehaviorSubject`, `switchMap`, `async` pipe) — **no Signals**.
 3. **API-Only & Zero Hardcoding:** All rooms (`GET /v1/rooms?page=1&pageSize=50`), users (`GET /v1/users`), and bookings come strictly from the `.NET` API.
 4. **Modern Web Standards:** Native `<dialog>` (`showModal()`, `closedby="any"` + pointerdown/pointerup fallback, `overscroll-behavior: contain`, no redundant `role="dialog"`/`aria-modal`), semantic HTML, zero inline event handlers, accessible focus & contrast.

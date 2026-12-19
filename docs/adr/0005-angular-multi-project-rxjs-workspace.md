@@ -23,9 +23,9 @@ We also need a consistent, idiomatic Angular reactive architecture and zero-fric
 2. **RxJS Observables Over Signals:**
    - Use **Angular standalone components + RxJS Observables** (`HttpClient`, `BehaviorSubject`, `switchMap`, `combineLatest`, `async` pipe, and `takeUntilDestroyed` / explicit teardown) as the sole reactive state mechanism.
    - Do **not** introduce Angular Signals (`signal()`, `computed()`, `effect()`) so all async HTTP loading, cancellation of stale in-flight requests via `switchMap`, and view bindings follow one consistent reactive paradigm.
-3. **Shared Dev Proxy (`proxy.conf.json`):**
-   - Configure both applications to proxy `/v1` requests to `http://localhost:5050` via a shared `riva_client/proxy.conf.json`.
-   - Both apps can run simultaneously side-by-side (`:4200` and `:4201`) against the live `.NET` backend with **zero backend CORS modifications**.
+3. **Direct API URLs via `API_BASE_URL` Token & Explicit CORS (No Dev Proxy):**
+   - Expose an `API_BASE_URL` Angular `InjectionToken<string>` in `projects/booking-api/` defaulting to `'http://localhost:5050'` (normalized without trailing slash) so `RoomsApiService`, `UsersApiService`, and `BookingsApiService` call `http://localhost:5050/v1/...` directly without an Angular dev proxy (`proxy.conf.json` removed).
+   - Permit both `http://localhost:4200` and `http://localhost:4201` in `riva_BookingService/appsettings.json` (`Cors:AllowedOrigins`) so both Angular applications can run simultaneously side-by-side against the live `.NET` backend directly from the browser.
 4. **Modern HTML & Accessibility Discipline:**
    - All modals use native `<dialog>` (`showModal()`, `closedby="any"` with pointer outside-click fallback, `overscroll-behavior: contain`, no redundant `role="dialog"` / `aria-modal`).
    - All room and user lists are fetched dynamically from the API (`GET /v1/rooms?page=1&pageSize=50`, `GET /v1/users`) — never hardcoded.

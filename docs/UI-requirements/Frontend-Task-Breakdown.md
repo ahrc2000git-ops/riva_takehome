@@ -84,7 +84,7 @@ Build the **Resource Timeline** Angular application (`projects/resource-timeline
 > **ClickUp:** [`1k5uf05rg3g`](https://app.clickup.com/t/1k5uf05rg3g)
 
 ### Goal
-Build the **Riva Stays** Angular application (`projects/riva-stays`, served on `http://localhost:4201` with `proxy.conf.json`) implementing the `v5` boutique-stay date-range availability finder and My Stays manager live against the `.NET` API using RxJS Observables.
+Build the **Riva Stays** Angular application (`projects/riva-stays`, served on `http://localhost:4201`, calling `http://localhost:5050` directly via `booking-api`'s `API_BASE_URL` token — no dev proxy) implementing the `v5` boutique-stay date-range availability finder and My Stays manager live against the `.NET` API using RxJS Observables.
 
 ### Scope & Deliverables
 1. **Header & Navigation:**
