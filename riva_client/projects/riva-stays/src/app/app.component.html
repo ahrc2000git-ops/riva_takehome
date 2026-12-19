@@ -1,3 +1,4 @@
+<!-- Riva Stays finder with blank controls, immediate remaining-Today cards, explicit filtering, Reserve, and recovery states. -->
 <header class="topbar">
   <div class="brand">
     <span class="monogram" aria-hidden="true">R</span>
@@ -84,7 +85,7 @@
         </div>
       </form>
 
-      @if (selectedRange === null) {
+      @if (effectiveRange === null) {
         <p class="finder-prompt" data-testid="finder-prompt">Select Check-in and Check-out dates (UTC) to view available suites</p>
       } @else {
         <section aria-labelledby="availableHeading" class="results">
@@ -124,8 +125,13 @@
 
           @if (showNoAvailability) {
             <div class="no-availability">
-              <h3>No suite is open for this exact range.</h3>
-              <p>Keep the same duration and search every API suite for the next conflict-free UTC window.</p>
+              @if (isLateEveningZeroDuration) {
+                <h3>No bookable time remains Today.</h3>
+                <p>Search every API suite from next-day midnight for the next conflict-free one-hour UTC window.</p>
+              } @else {
+                <h3>No suite is open for this exact range.</h3>
+                <p>Keep the same duration and search every API suite for the next conflict-free UTC window.</p>
+              }
               <button type="button" (click)="jumpToNextWindow()">Jump to Next Available Window</button>
             </div>
           } @else if (rooms.length === 0) {
@@ -156,7 +162,7 @@
 </main>
 
 @if (reserveRoom) {
-  @if (selectedRange; as range) {
+  @if (reserveRange; as range) {
     <riva-reserve-dialog [room]="reserveRoom" [activeUser]="activeUser" [selectedRange]="range"
       [openWindows]="reserveOpenWindows" [nowUtc]="nowUtc" (bookingCreated)="onBookingCreated()" />
   }

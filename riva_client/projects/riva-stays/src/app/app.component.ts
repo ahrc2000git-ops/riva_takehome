@@ -1,4 +1,4 @@
-// API-backed Riva Stays shell and finder with blank UTC controls, suite cards, jump recovery, and coordinated refresh.
+// API-backed Riva Stays shell with blank controls, immediate remaining-Today cards, Reserve, jump recovery, and refresh.
 import { AsyncPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
@@ -51,6 +51,7 @@ export class AppComponent implements OnInit, OnDestroy {
   loadError: ApiProblemError | null = null;
   jumpFeedback = '';
   reserveRoom: RoomResponse | null = null;
+  reserveRange: UtcInterval | null = null;
   reserveOpenWindows: UtcInterval[] = [];
 
   @ViewChild(ReserveDialogComponent)
@@ -201,12 +202,40 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /**
+   * Identifies the implicit state without writing any of the four native finder controls.
+   * Inputs: current control values. Output: true only when every finder control is blank.
+   */
+  get allFinderControlsBlank(): boolean {
+    return !this.checkInDate && !this.checkInTime && !this.checkOutDate && !this.checkOutTime;
+  }
+
+  /**
+   * Resolves one shared effective range for cards, counts, empty states, Reserve, and jump.
+   * Inputs: explicit controls and injected current UTC state. Output: eligible explicit range, implicit Today, or null.
+   */
+  get effectiveRange(): UtcInterval | null {
+    return this.allFinderControlsBlank ? StaySearch.remainingToday(this.nowUtc) : this.selectedRange;
+  }
+
+  /**
+   * Detects the dedicated final-quarter-hour state so zero-duration ranges never enter availability searches.
+   * Inputs: blank-control state and shared effective range. Output: true only for an implicit equal-bound range.
+   */
+  get isLateEveningZeroDuration(): boolean {
+    if (!this.allFinderControlsBlank) {
+      return false;
+    }
+    const range = this.effectiveRange;
+    return range !== null && Date.parse(range.startUtc) === Date.parse(range.endUtc);
+  }
+
+  /**
    * Calculates each API room independently and omits every room without a 15-minute free interval.
-   * Inputs: current rooms, unfiltered active BookingSlots, and selected range. Output: renderable suite cards.
+   * Inputs: current rooms, unfiltered active BookingSlots, and positive effective range. Output: renderable suite cards.
    */
   get availableSuites(): SuiteAvailability[] {
-    const selected = this.selectedRange;
-    if (selected === null) {
+    const selected = this.effectiveRange;
+    if (selected === null || Date.parse(selected.endUtc) <= Date.parse(selected.startUtc)) {
       return [];
     }
     return this.rooms
@@ -218,19 +247,23 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Counts omitted API rooms only for a complete eligible search.
-   * Inputs: current API rooms and calculated cards. Output: zero or the number fully booked for this range.
+   * Counts omitted API rooms for explicit or positive implicit ranges, never for late-evening zero duration.
+   * Inputs: current API rooms, effective range, and calculated cards. Output: zero or unavailable room count.
    */
   get unavailableCount(): number {
-    return this.selectedRange === null ? 0 : this.rooms.length - this.availableSuites.length;
+    const range = this.effectiveRange;
+    if (range === null || Date.parse(range.endUtc) <= Date.parse(range.startUtc)) {
+      return 0;
+    }
+    return this.rooms.length - this.availableSuites.length;
   }
 
   /**
-   * Determines the all-rooms-unavailable empty state without mislabeling an empty API room response.
-   * Inputs: current rooms/range/cards. Output: true only when at least one room exists and none is bookable.
+   * Determines both positive-range and late-evening recovery without mislabeling an empty API room response.
+   * Inputs: current rooms, effective range, and calculated cards. Output: true when rooms exist but no cards can render.
    */
   get showNoAvailability(): boolean {
-    return this.rooms.length > 0 && this.selectedRange !== null && this.availableSuites.length === 0;
+    return this.rooms.length > 0 && this.effectiveRange !== null && this.availableSuites.length === 0;
   }
 
   /**
@@ -250,30 +283,38 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Opens the native Reserve dialog with fixed suite and selected/open-window prefill information.
-   * Inputs: renderable suite card model. Output: configured modal and no POST until explicit submission.
+   * Opens Reserve with the clicked card's exact effective range and open windows, including blank-control Today cards.
+   * Inputs: renderable suite card model. Output: captured modal inputs and no POST until explicit submission.
    */
   openReserve(suite: SuiteAvailability): void {
-    if (this.selectedRange === null) {
+    const range = this.effectiveRange;
+    if (range === null || Date.parse(range.endUtc) <= Date.parse(range.startUtc)) {
       return;
     }
     this.reserveRoom = suite.room;
+    this.reserveRange = range;
     this.reserveOpenWindows = suite.openWindows;
     this.changeDetector.detectChanges();
     this.reserveDialog?.open();
   }
 
   /**
-   * Searches all loaded rooms in 15-minute steps for the globally earliest same-duration full opening.
-   * Inputs: current eligible range, rooms, and unfiltered live occupancy. Output: populated controls or neutral horizon feedback.
+   * Searches all loaded rooms for the same-duration opening or the exact one-hour late-evening fallback.
+   * Inputs: shared effective range, rooms, injected now, and unfiltered occupancy. Output: jumped controls or neutral feedback.
    */
   jumpToNextWindow(): void {
-    const selected = this.selectedRange;
+    const selected = this.effectiveRange;
     if (selected === null || this.rooms.length === 0) {
       return;
     }
+    const searchRange = this.isLateEveningZeroDuration
+      ? StaySearch.lateEveningFallbackRange(this.nowUtc)
+      : selected;
+    if (Date.parse(searchRange.endUtc) <= Date.parse(searchRange.startUtc)) {
+      return;
+    }
     const next = StaySearch.findNextWindow(
-      this.rooms, this.activeBookings, selected, this.clock.nowUtc(),
+      this.rooms, this.activeBookings, searchRange, this.clock.nowUtc(),
     );
     if (next === null) {
       this.jumpFeedback = 'No same-duration conflict-free window exists within the 90-day horizon.';
@@ -289,6 +330,7 @@ export class AppComponent implements OnInit, OnDestroy {
    */
   onBookingCreated(): void {
     this.reserveRoom = null;
+    this.reserveRange = null;
     this.reserveOpenWindows = [];
     this.refreshAfterMutation();
   }

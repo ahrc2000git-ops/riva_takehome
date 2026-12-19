@@ -1,8 +1,8 @@
-// Riva Stays shell/finder integration tests for blank state, API users, UTC controls, suite cards, jump, refresh, and load retry.
+// Riva Stays shell/finder integration tests for implicit Today cards, explicit ranges, Reserve, jump, refresh, and retry.
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of } from 'rxjs';
+import { defer, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookingResponse, RoomResponse, UserResponse } from 'booking-api';
 import {
@@ -43,6 +43,26 @@ function setRange(
   setControl(fixture, 'checkOutTime', endTime);
 }
 
+/** Reads all four outer finder controls. Inputs: rendered fixture. Output: check-in date/time then check-out date/time values. */
+function finderValues(fixture: ComponentFixture<AppComponent>): string[] {
+  return ['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime'].map((name) =>
+    (fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLSelectElement).value);
+}
+
+/** Lists rendered cards in DOM/API order. Inputs: rendered fixture. Output: stable API room identifiers. */
+function visibleRoomIds(fixture: ComponentFixture<AppComponent>): string[] {
+  return Array.from(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]') as NodeListOf<HTMLElement>)
+    .map((card) => card.dataset['roomId'] ?? '');
+}
+
+/** Finds one exact-label action in the rendered app. Inputs: fixture and accessible button text. Output: native button. */
+function buttonWithLabel(fixture: ComponentFixture<AppComponent>, label: string): HTMLButtonElement {
+  const button = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+    .find((candidate) => candidate.textContent?.trim() === label);
+  expect(button, `Missing button ${label}`).toBeDefined();
+  return button!;
+}
+
 /** Creates an active booking occupying only the supplied child slot. Inputs: room, bounds, and optional private identity. Output: booking DTO. */
 function busy(roomId: string, startUtc: string, endUtc: string, privateName = 'Private Booker'): BookingResponse {
   return createTestBooking({
@@ -57,6 +77,7 @@ describe('AppComponent', () => {
   let http: HttpTestingController;
   let users: UserResponse[];
   let rooms: RoomResponse[];
+  let currentNow: string;
 
   /** Completes every currently pending active-user booking request. Inputs: response to repeat. Output: no outstanding scoped requests. */
   function flushScoped(bookings: BookingResponse[] = []): void {
@@ -107,12 +128,16 @@ describe('AppComponent', () => {
   }
 
   beforeEach(() => {
+    currentNow = NOW;
     configureHttpTesting();
     TestBed.configureTestingModule({
       imports: [AppComponent],
       providers: [{
         provide: StayClockService,
-        useValue: { nowUtc: () => new Date(NOW), clockUtc$: of(new Date(NOW)) },
+        useValue: {
+          nowUtc: () => new Date(currentNow),
+          clockUtc$: defer(() => of(new Date(currentNow))),
+        },
       }],
     });
     http = TestBed.inject(HttpTestingController);
@@ -141,17 +166,46 @@ describe('AppComponent', () => {
     expect(views[1].getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('starts with four blank controls and only the exact clean prompt, never invented dates/cards/count/jump', () => {
+  it('keeps all four controls blank while immediately rendering every API room with its exact remaining-Today window', () => {
     renderApp();
-    const names = ['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime'];
-    expect(names.map((name) =>
-      (fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLSelectElement).value)).toEqual(['', '', '', '']);
-    expect(fixture.nativeElement.querySelector('[data-testid="finder-prompt"]')?.textContent?.trim()).toBe(
-      'Select Check-in and Check-out dates (UTC) to view available suites',
-    );
-    expect(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]')).toHaveLength(0);
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(fixture.nativeElement.querySelector('[data-testid="finder-prompt"]')).toBeNull();
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-2']);
+    const cards = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]') as NodeListOf<HTMLElement>);
+    expect(cards.map((card) => card.querySelector('h3')?.textContent?.trim())).toEqual([
+      'The North Suite', 'The South Suite',
+    ]);
+    expect(cards.map((card) => card.querySelector('.room-badge')?.textContent?.trim())).toEqual([
+      'room: North', 'room: South',
+    ]);
+    for (const card of cards) {
+      const windows = Array.from(card.querySelectorAll('[data-testid="open-window"]') as NodeListOf<HTMLElement>);
+      expect(windows.map((window) => window.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        '2026-12-17T10:15:00Z → 2026-12-18T00:00:00Z',
+      ]);
+      expect(Array.from(card.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Book Stay')).toBe(true);
+    }
     expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Jump to Next Available Window');
+  });
+
+  it('renders every partial remaining-Today window and omits an unavailable room with a singular subtle count', () => {
+    renderApp(rooms, [
+      busy('room-1', '2026-12-17T11:00:00Z', '2026-12-17T12:00:00Z', 'Secret Ada'),
+      busy('room-2', '2026-12-17T10:15:00Z', '2026-12-18T00:00:00Z', 'Secret Grace'),
+    ]);
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(visibleRoomIds(fixture)).toEqual(['room-1']);
+    const north = fixture.nativeElement.querySelector('[data-room-id="room-1"]') as HTMLElement;
+    const windows = Array.from(north.querySelectorAll('[data-testid="open-window"]') as NodeListOf<HTMLElement>);
+    expect(windows.map((window) => window.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '2026-12-17T10:15:00Z → 2026-12-17T11:00:00Z',
+      '2026-12-17T12:00:00Z → 2026-12-18T00:00:00Z',
+    ]);
+    expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')?.textContent?.trim()).toBe(
+      '1 room fully booked for these dates',
+    );
+    expect(fixture.nativeElement.outerHTML).not.toMatch(/Secret Ada|Secret Grace|private-user-id|bookedByUser/i);
   });
 
   it('changes active user and My Stays immediately without reloading or changing suite occupancy', () => {
@@ -197,36 +251,88 @@ describe('AppComponent', () => {
     expect(options.filter((option) => option.value !== '')).toHaveLength(96);
   });
 
-  it('keeps incomplete or programmatically past/ineligible values quiet with no availability or validation banner', () => {
+  it('keeps partial or ineligible nonblank values quiet and never falls back to implicit Today', () => {
     renderApp();
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-2']);
+    setControl(fixture, 'checkInDate', '2026-12-18');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Jump to Next Available Window');
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+
     setControl(fixture, 'checkInDate', '2026-12-16');
     setControl(fixture, 'checkInTime', '10:00');
     setControl(fixture, 'checkOutDate', '2026-12-18');
-    expect(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]')).toHaveLength(0);
-    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+    expect(visibleRoomIds(fixture)).toEqual([]);
     setControl(fixture, 'checkOutTime', '11:00');
-    expect(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]')).toHaveLength(0);
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Jump to Next Available Window');
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('fills all four controls and immediately renders results for each dynamic preset without replacing custom selectors', () => {
-    renderApp();
-    const expectations = [
-      { label: 'Tonight', values: ['2026-12-17', '15:00', '2026-12-18', '11:00'] },
-      { label: 'Weekend · 2 Nights', values: ['2026-12-18', '15:00', '2026-12-20', '11:00'] },
-      { label: 'Day-Use · 4h', values: ['2026-12-17', '10:15', '2026-12-17', '14:15'] },
-    ];
-    for (const expectation of expectations) {
-      const preset = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
-        .find((button) => button.textContent?.trim() === expectation.label);
-      expect(preset).toBeDefined();
-      preset!.click();
-      fixture.detectChanges();
-      expect(['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime'].map((name) =>
-        (fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLSelectElement).value)).toEqual(expectation.values);
-      expect(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]')).toHaveLength(2);
-      expect(fixture.nativeElement.querySelector('[name="checkInTime"]')).not.toBeNull();
+  it('replaces implicit Today filtering with a complete eligible custom range whose availability differs', () => {
+    renderApp(rooms, [
+      busy('room-1', '2026-12-17T10:15:00Z', '2026-12-18T00:00:00Z'),
+      busy('room-2', '2026-12-18T10:00:00Z', '2026-12-18T14:00:00Z'),
+    ]);
+    expect(visibleRoomIds(fixture)).toEqual(['room-2']);
+    setRange(fixture);
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+    expect(visibleRoomIds(fixture)).toEqual(['room-1']);
+    const windows = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="open-window"]') as NodeListOf<HTMLElement>);
+    expect(windows.map((window) => window.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '2026-12-18T10:00:00Z → 2026-12-18T14:00:00Z',
+    ]);
+
+    for (const control of ['checkOutTime', 'checkOutDate', 'checkInTime', 'checkInDate']) {
+      setControl(fixture, control, '');
     }
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(visibleRoomIds(fixture)).toEqual(['room-2']);
+    expect(fixture.nativeElement.querySelector('[data-room-id="room-2"] [data-testid="open-window"]')?.textContent)
+      .toContain('2026-12-17T10:15:00Z → 2026-12-18T00:00:00Z');
+    http.expectNone((candidate) => candidate.url === OCCUPANCY_URL && candidate.method === 'GET');
+  });
+
+  it.each([
+    {
+      label: 'Tonight',
+      values: ['2026-12-17', '15:00', '2026-12-18', '11:00'],
+      range: { startUtc: '2026-12-17T15:00:00Z', endUtc: '2026-12-18T11:00:00Z' },
+      defaultBusy: { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-17T15:00:00Z' },
+      defaultRooms: ['room-1', 'room-2'],
+    },
+    {
+      label: 'Weekend · 2 Nights',
+      values: ['2026-12-18', '15:00', '2026-12-20', '11:00'],
+      range: { startUtc: '2026-12-18T15:00:00Z', endUtc: '2026-12-20T11:00:00Z' },
+      defaultBusy: { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-18T00:00:00Z' },
+      defaultRooms: ['room-2'],
+    },
+    {
+      label: 'Day-Use · 4h',
+      values: ['2026-12-17', '10:15', '2026-12-17', '14:15'],
+      range: { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-17T14:15:00Z' },
+      defaultBusy: { startUtc: '2026-12-17T14:15:00Z', endUtc: '2026-12-18T00:00:00Z' },
+      defaultRooms: ['room-1', 'room-2'],
+    },
+  ])('immediately replaces differing implicit Today results with the $label preset', ({ label, values, range, defaultBusy, defaultRooms }) => {
+    renderApp(rooms, [
+      busy('room-1', defaultBusy.startUtc, defaultBusy.endUtc),
+      busy('room-2', range.startUtc, range.endUtc),
+    ]);
+    expect(visibleRoomIds(fixture)).toEqual(defaultRooms);
+    expect(defaultRooms).not.toEqual(['room-1']);
+    buttonWithLabel(fixture, label).click();
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(values);
+    expect(visibleRoomIds(fixture)).toEqual(['room-1']);
+    const windows = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="open-window"]') as NodeListOf<HTMLElement>);
+    expect(windows.map((window) => window.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      `${range.startUtc} → ${range.endUtc}`,
+    ]);
+    expect(fixture.nativeElement.querySelector('[name="checkInTime"]')).not.toBeNull();
     http.expectNone((candidate) => candidate.url === OCCUPANCY_URL && candidate.method === 'GET');
   });
 
@@ -277,12 +383,63 @@ describe('AppComponent', () => {
     expect(north().getAttribute('data-accent') ?? north().getAttribute('style')).toBe(accent);
   });
 
-  it('does not call zero API rooms fully booked or offer a meaningless jump', () => {
+  it('shows all-booked remaining-Today recovery and jumps by the exact implicit duration without another occupancy request', () => {
+    renderApp(rooms, rooms.map((room) =>
+      busy(room.roomId, '2026-12-17T10:15:00Z', '2026-12-18T00:00:00Z')));
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')?.textContent?.trim()).toBe(
+      '2 rooms fully booked for these dates',
+    );
+    const jump = buttonWithLabel(fixture, 'Jump to Next Available Window');
+    expect(jump.disabled).toBe(false);
+    jump.click();
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '00:00', '2026-12-18', '13:45']);
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-2']);
+    const firstWindow = fixture.nativeElement.querySelector('[data-room-id="room-1"] [data-testid="open-window"]');
+    expect(firstWindow?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '2026-12-18T00:00:00Z → 2026-12-18T13:45:00Z',
+    );
+    http.expectNone((candidate) => candidate.url === OCCUPANCY_URL && candidate.method === 'GET');
+  });
+
+  it('uses the dedicated late-evening empty state and an enabled exact one-hour next-day fallback jump', () => {
+    currentNow = '2026-12-17T23:59:59.999Z';
+    renderApp(rooms, [
+      busy('room-1', '2026-12-18T00:00:00Z', '2026-12-18T01:15:00Z'),
+      busy('room-2', '2026-12-18T00:00:00Z', '2026-12-18T00:15:00Z'),
+    ]);
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toMatch(/rooms? fully booked/i);
+    expect(fixture.nativeElement.textContent).toMatch(/no bookable time remains today/i);
+    const jump = buttonWithLabel(fixture, 'Jump to Next Available Window');
+    expect(jump.disabled).toBe(false);
+    jump.click();
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '00:15', '2026-12-18', '01:15']);
+    expect(visibleRoomIds(fixture)).toEqual(['room-2']);
+    const winnerWindow = fixture.nativeElement.querySelector('[data-room-id="room-2"] [data-testid="open-window"]');
+    expect(winnerWindow?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '2026-12-18T00:15:00Z → 2026-12-18T01:15:00Z',
+    );
+    http.expectNone((candidate) => candidate.url === OCCUPANCY_URL && candidate.method === 'GET');
+  });
+
+  it.each([
+    { state: 'positive-duration', now: NOW },
+    { state: 'zero-duration late-evening', now: '2026-12-17T23:45:00Z' },
+  ])('does not call zero API rooms fully booked or offer a meaningless jump in the $state blank state', ({ now }) => {
+    currentNow = now;
     renderApp([]);
-    setRange(fixture);
-    expect(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]')).toHaveLength(0);
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toMatch(/rooms? fully booked/i);
     expect(fixture.nativeElement.textContent).not.toContain('Jump to Next Available Window');
+    expect(fixture.nativeElement.textContent).toContain('No suites were returned by the API.');
   });
 
   it('jumps to the globally earliest same-duration window and immediately rerenders the winning fully open card', () => {
@@ -305,6 +462,53 @@ describe('AppComponent', () => {
     expect(winner.querySelector('[data-testid="open-window"]')?.textContent).toContain('2026-12-18T12:00:00Z');
     expect(winner.querySelector('[data-testid="open-window"]')?.textContent).toContain('2026-12-18T14:00:00Z');
     http.expectNone((candidate) => candidate.url === OCCUPANCY_URL && candidate.method === 'GET');
+  });
+
+  it('opens Reserve from blank outer controls with the implicit range and earliest open window, then refreshes without filling the finder', () => {
+    const originalOccupancy = busy('room-1', '2026-12-17T11:00:00Z', '2026-12-17T12:00:00Z');
+    renderApp(rooms, [originalOccupancy]);
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    const north = fixture.nativeElement.querySelector('[data-testid="suite-card"][data-room-id="room-1"]') as HTMLElement;
+    const bookStay = Array.from(north.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.trim() === 'Book Stay');
+    expect(bookStay).toBeDefined();
+    bookStay!.click();
+    fixture.detectChanges();
+
+    const reserveDebug = fixture.debugElement.query(By.directive(ReserveDialogComponent));
+    expect(reserveDebug).not.toBeNull();
+    const reserve = reserveDebug.componentInstance as ReserveDialogComponent;
+    expect(reserve.room.roomId).toBe('room-1');
+    expect(reserve.selectedRange).toEqual({
+      startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-18T00:00:00Z',
+    });
+    expect(reserve.openWindows).toEqual([
+      { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-17T11:00:00Z' },
+      { startUtc: '2026-12-17T12:00:00Z', endUtc: '2026-12-18T00:00:00Z' },
+    ]);
+    const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    expect(['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime'].map((name) =>
+      (dialog.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLSelectElement).value)).toEqual([
+      '2026-12-17', '10:15', '2026-12-17', '11:00',
+    ]);
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    http.expectNone((candidate) => candidate.url === OCCUPANCY_URL && candidate.method === 'POST');
+
+    reserve.bookingCreated.emit(createTestBooking());
+    flushOccupancy([
+      originalOccupancy,
+      busy('room-1', '2026-12-17T10:15:00Z', '2026-12-17T11:00:00Z'),
+    ]);
+    flushScoped([]);
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    const refreshedWindows = Array.from(fixture.nativeElement.querySelectorAll(
+      '[data-room-id="room-1"] [data-testid="open-window"]',
+    ) as NodeListOf<HTMLElement>);
+    expect(refreshedWindows.map((window) => window.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '2026-12-17T12:00:00Z → 2026-12-18T00:00:00Z',
+    ]);
   });
 
   it('refreshes unfiltered occupancy and hidden My Stays after creation while retaining finder values', () => {

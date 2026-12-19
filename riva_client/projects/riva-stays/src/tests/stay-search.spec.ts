@@ -1,4 +1,4 @@
-// Pure UTC finder tests for dynamic presets, eligible ranges, time disabling, and globally earliest next-window search.
+// Pure UTC finder tests for presets, remaining-Today boundaries, eligibility, time disabling, and next-window search.
 import { describe, expect, it } from 'vitest';
 import type { BookingResponse } from 'booking-api';
 import {
@@ -128,6 +128,70 @@ describe('StaySearch UTC controls and eligibility', () => {
     expect(StaySearch.isEligibleRange({
       startUtc: '2027-03-17T09:00:00Z', endUtc: '2027-03-17T10:15:00Z',
     }, alignedNow)).toBe(false);
+  });
+});
+
+describe('StaySearch implicit remaining-Today range', () => {
+  it.each([
+    {
+      name: 'an aligned string instant',
+      now: '2026-12-17T10:00:00Z' as Date | string | number,
+      expectedStart: '2026-12-17T10:15:00Z',
+    },
+    {
+      name: 'an unaligned Date instant',
+      now: new Date(NOW) as Date | string | number,
+      expectedStart: '2026-12-17T10:15:00Z',
+    },
+    {
+      name: 'an unaligned epoch-millisecond instant',
+      now: Date.parse('2026-12-17T10:14:59.999Z') as Date | string | number,
+      expectedStart: '2026-12-17T10:15:00Z',
+    },
+  ])('starts strictly after $name and ends at the next UTC midnight', ({ now, expectedStart }) => {
+    expect(StaySearch.remainingToday(now)).toEqual({
+      startUtc: expectedStart,
+      endUtc: '2026-12-18T00:00:00Z',
+    });
+  });
+
+  it('returns the final positive 15-minute interval immediately before the late-evening boundary', () => {
+    expect(StaySearch.remainingToday('2026-12-17T23:30:00Z')).toEqual({
+      startUtc: '2026-12-17T23:45:00Z',
+      endUtc: '2026-12-18T00:00:00Z',
+    });
+  });
+
+  it.each([
+    '2026-12-17T23:45:00Z',
+    '2026-12-17T23:50:00Z',
+    '2026-12-17T23:59:59.999Z',
+  ])('returns a detectable zero-duration range during the final quarter-hour at %s', (now) => {
+    expect(StaySearch.remainingToday(now)).toEqual({
+      startUtc: '2026-12-18T00:00:00Z',
+      endUtc: '2026-12-18T00:00:00Z',
+    });
+  });
+
+  it.each([
+    '2026-12-17T23:45:00Z',
+    '2026-12-17T23:59:59.999Z',
+  ])('uses exactly next-day midnight through 01:00 for the late-evening fallback at %s', (now) => {
+    expect(StaySearch.lateEveningFallbackRange(now)).toEqual({
+      startUtc: '2026-12-18T00:00:00Z',
+      endUtc: '2026-12-18T01:00:00Z',
+    });
+  });
+
+  it('rolls remaining-Today and fallback bounds across a UTC year boundary without local-time fields', () => {
+    expect(StaySearch.remainingToday('2026-12-31T10:00:00Z')).toEqual({
+      startUtc: '2026-12-31T10:15:00Z',
+      endUtc: '2027-01-01T00:00:00Z',
+    });
+    expect(StaySearch.lateEveningFallbackRange(new Date('2026-12-31T23:59:59.999Z'))).toEqual({
+      startUtc: '2027-01-01T00:00:00Z',
+      endUtc: '2027-01-01T01:00:00Z',
+    });
   });
 });
 

@@ -1,0 +1,61 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "1. Scope and governing requirements",
+      "passed": true,
+      "evidence": "git status/diff shows exactly six modified files, all under riva_client/projects/riva-stays/: three production files and three prescribed test files. No backend, booking-api, Resource Timeline, Playwright, configuration, dependency, or documentation changes; no untracked files or hardcoded production data."
+    },
+    {
+      "criterion": "2. Correct implicit Today availability",
+      "passed": true,
+      "evidence": "AppComponent.effectiveRange uses StaySearch.remainingToday only when all four controls are blank. The helper combines StayPresets.nextStart with next UTC midnight using UTC fields. availableSuites independently reuses StayAvailability.openWindows for every API room, filters out rooms without qualifying windows, preserves room order, and feeds cards and unavailableCount coherently. Tests verify aligned/unaligned starts, exact default bounds, partial windows, omissions/counts, zero rooms, and privacy."
+    },
+    {
+      "criterion": "3. Final-quarter-hour recovery",
+      "passed": true,
+      "evidence": "Equal implicit bounds are detected before availability or normal search. The dedicated template state renders no cards or fully-booked count and explains that no bookable time remains Today. jumpToNextWindow substitutes StaySearch.lateEveningFallbackRange, which is exactly nextStart through one hour later. Pure tests cover 23:45 through 23:59:59.999 and component tests verify an enabled next-day one-hour jump and zero-room behavior."
+    },
+    {
+      "criterion": "4. Blank-state reservation",
+      "passed": true,
+      "evidence": "openReserve now accepts the positive implicit effective range, captures reserveRange and the clicked suite's openWindows, and opens the existing native dialog without writing outer controls. Existing Reserve prefill selects the full open range or chronologically earliest qualifying window. Shared POST, pending deduplication, editable failure retention, ProblemDetails/privacy handling, transport fallback, and coordinated refresh remain unchanged and covered."
+    },
+    {
+      "criterion": "5. Explicit-input precedence and input constraints",
+      "passed": true,
+      "evidence": "effectiveRange selects an eligible explicit range whenever any control is nonblank; selectedRange remains null for partial or ineligible input, producing the quiet prompt without Today fallback, counts, cards, or jump. Existing eligibility, presets, native date minima, disabled elapsed Today options, and 96 quarter-hour choices remain intact. Tests use differing implicit/custom/preset occupancy scenarios and verify returning to all-blank restores implicit results."
+    },
+    {
+      "criterion": "6. Next-window behavior",
+      "passed": true,
+      "evidence": "Normal blank-state jumps pass the exact positive implicit range to the existing StaySearch.findNextWindow; only the late-evening state substitutes the one-hour fallback. The existing globally earliest, API-order, 15-minute, unfiltered-occupancy, 90-day search is unchanged. Component tests verify exact implicit duration, one-hour recovery, immediate explicit-range rerendering, and no additional occupancy GET."
+    },
+    {
+      "criterion": "7. State consistency and regression safety",
+      "passed": true,
+      "evidence": "Cards, unavailableCount, showNoAvailability, Reserve, and jump all derive from effectiveRange, with zero-duration handling centralized. Captured Reserve inputs prevent later clock ticks from altering dialog context. Existing active-user, My Stays, retry, cancellation, accents, and post-creation refresh tests remain and pass; blank controls remain blank through Reserve and refresh."
+    },
+    {
+      "criterion": "8. Architecture, readability, and DRY",
+      "passed": true,
+      "evidence": "New logic is limited to two focused pure StaySearch helpers and centralized AppComponent range/state getters. Existing StayPresets, StayAvailability, findNextWindow, shared services, dialog algorithms, fixtures, and HTTP-testing setup are reused without duplication. Files retain one class each, summary comments, method JSDoc with inputs/outputs, strict typing, standalone/Observable design, and no Angular Signals or unrelated refactoring."
+    },
+    {
+      "criterion": "9. Meaningful regression coverage",
+      "passed": true,
+      "evidence": "The obsolete zero-initial-cards assertion was replaced. Riva Stays now has 122 passing tests across 8 files, including normal/partial/all-unavailable/zero-room implicit states, late-evening recovery, blank-state Reserve and refresh, explicit/custom/preset precedence, pure UTC rollover boundaries, privacy, retries, pending safety, and ProblemDetails. No skipped or focused specs were found, and unrelated coverage was not weakened."
+    },
+    {
+      "criterion": "10. Build and runtime verification",
+      "passed": true,
+      "evidence": "Independently ran `cd riva_client && npm run build:all && npm run test:all`; exit code 0. All builds succeeded and 392/392 tests passed: booking-api 171, resource-timeline 99, riva-stays 122. No failures or unhandled requests occurred. Only the three known non-failing Resource Timeline NG0956 warnings appeared."
+    },
+    {
+      "criterion": "Mandatory full-git-diff workspace-instruction audit",
+      "passed": true,
+      "evidence": "Inspected the complete modified-file set and current implementations, plus git diff --check and untracked-file status. The diff complies with prescribed scope, test placement, DRY helper/fixture reuse, one-class-per-file organization, required comments, Observable-only state, direct API behavior, native dialog/accessibility conventions, privacy, and API-authoritative errors. git diff --check passed."
+    }
+  ]
+}

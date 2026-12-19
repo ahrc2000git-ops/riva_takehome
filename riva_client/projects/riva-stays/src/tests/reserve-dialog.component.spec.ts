@@ -1,4 +1,4 @@
-// Native Reserve dialog tests for prefill, ungated API creation, pending safety, exact ProblemDetails, privacy, and retry.
+// Native Reserve dialog tests for remaining-Today prefill, ungated creation, pending safety, ProblemDetails, privacy, and retry.
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
@@ -13,7 +13,7 @@ import {
 import { ReserveDialogComponent } from '../app/reserve/reserve-dialog.component';
 import type { UtcInterval } from '../app/finder/utc-interval';
 
-const NOW = '2026-12-17T12:00:00Z';
+const NOW = '2026-12-17T10:07:44Z';
 const SELECTED: UtcInterval = {
   startUtc: '2026-12-18T13:00:00Z', endUtc: '2026-12-18T15:00:00Z',
 };
@@ -87,11 +87,14 @@ describe('ReserveDialogComponent', () => {
     expect(controlValues(fixture)).toEqual(['2026-12-18', '13:00', '2026-12-18', '15:00']);
   });
 
-  it('prefills the earliest displayed bookable interval rather than the partial range or a later interval', () => {
-    const earliest = { startUtc: '2026-12-18T13:00:00Z', endUtc: '2026-12-18T13:45:00Z' };
-    const later = { startUtc: '2026-12-18T14:15:00Z', endUtc: '2026-12-18T15:00:00Z' };
-    render(SELECTED, [earliest, later]);
-    expect(controlValues(fixture)).toEqual(['2026-12-18', '13:00', '2026-12-18', '13:45']);
+  it('prefills the earliest open interval for an implicit remaining-Today range with multiple windows', () => {
+    const implicitToday: UtcInterval = {
+      startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-18T00:00:00Z',
+    };
+    const earliest = { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-17T11:00:00Z' };
+    const later = { startUtc: '2026-12-17T12:00:00Z', endUtc: '2026-12-18T00:00:00Z' };
+    render(implicitToday, [later, earliest]);
+    expect(controlValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-17', '11:00']);
   });
 
   it('submits exactly the active-user DTO in minute-only uppercase-Z UTC and deduplicates pending requests', () => {

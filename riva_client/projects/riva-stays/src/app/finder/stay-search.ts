@@ -12,6 +12,7 @@ const QUARTER_HOUR_MS = 15 * MINUTE_MS;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const MAX_STAY_MS = 14 * DAY_MS;
 const SEARCH_HORIZON_MS = 90 * DAY_MS;
+const HOUR_MS = 60 * MINUTE_MS;
 
 export class StaySearch {
   /**
@@ -50,6 +51,39 @@ export class StaySearch {
       start % QUARTER_HOUR_MS === 0 && end % QUARTER_HOUR_MS === 0 &&
       duration >= QUARTER_HOUR_MS && duration <= MAX_STAY_MS &&
       end <= now + SEARCH_HORIZON_MS;
+  }
+
+  /**
+   * Calculates the implicit half-open range from the next quarter-hour through the next UTC midnight.
+   * Inputs: an explicit Date, timestamp, or epoch-millisecond current instant.
+   * Output: minute-only uppercase-Z bounds; equal bounds identify the final zero-duration quarter-hour.
+   */
+  static remainingToday(nowUtc: Date | string | number): UtcInterval {
+    const now = StaySearch.validDate(nowUtc);
+    if (now === null) {
+      throw new RangeError('A valid current UTC instant is required.');
+    }
+    const start = StayPresets.nextStart(now);
+    const end = Date.UTC(
+      now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0,
+    );
+    return {
+      startUtc: UtcTimeHelper.formatUtc(start),
+      endUtc: UtcTimeHelper.formatUtc(end),
+    };
+  }
+
+  /**
+   * Calculates the deterministic one-hour recovery range used when no time remains Today.
+   * Inputs: an explicit Date, timestamp, or epoch-millisecond current instant.
+   * Output: nextStart through exactly one hour later as minute-only uppercase-Z UTC bounds.
+   */
+  static lateEveningFallbackRange(nowUtc: Date | string | number): UtcInterval {
+    const start = StayPresets.nextStart(nowUtc).getTime();
+    return {
+      startUtc: UtcTimeHelper.formatUtc(start),
+      endUtc: UtcTimeHelper.formatUtc(start + HOUR_MS),
+    };
   }
 
   /**
