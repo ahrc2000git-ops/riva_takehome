@@ -37,6 +37,51 @@
           }
         }
       }
+    },
+    "resource-timeline": {
+      "projectType": "application",
+      "root": "projects/resource-timeline",
+      "sourceRoot": "projects/resource-timeline/src",
+      "prefix": "riva",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "projects/resource-timeline/src/main.ts",
+            "index": "projects/resource-timeline/src/index.html",
+            "styles": [
+              "projects/resource-timeline/src/styles.css"
+            ],
+            "tsConfig": "projects/resource-timeline/tsconfig.app.json"
+          },
+          "configurations": {
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "configurations": {
+            "development": {
+              "buildTarget": "resource-timeline:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "projects/resource-timeline/tsconfig.spec.json",
+            "setupFiles": [
+              "projects/resource-timeline/src/test-setup.ts"
+            ]
+          }
+        }
+      }
     }
   }
 }

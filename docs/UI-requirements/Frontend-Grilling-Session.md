@@ -39,7 +39,7 @@
 - **Decision:**
   - **Angular standalone components + RxJS Observables (`HttpClient`, `BehaviorSubject`, `switchMap`, `async` pipe) — NO Signals.**
   - **API-only data access:** Zero hardcoded rooms or users; all data fetched via `GET /v1/rooms?page=1&pageSize=50`, `GET /v1/users`, `GET /v1/bookings`, `GET /v1/users/{userId}/bookings`, `GET /v1/bookings/past`, `POST /v1/bookings`, `DELETE /v1/bookings/{id}`, and `DELETE /v1/bookings/{bookingId}/slots/{slotId}`.
-  - **Validation & Resilience:** Mirror exact backend rules client-side (`startUtc > nowUtc`, strictly uppercase trailing-`Z` UTC timestamps, `:00/:15/:30/:45` 15-min grid, 15m–14d duration), enforce a **90-day future booking horizon** UX guardrail on the frontend, surface privacy-safe `409 Conflict` overlapping UTC windows cleanly (never leaking conflicting user identity), and render a friendly retry banner on network/`5xx` errors.
+  - **API-Driven Errors & Resilience:** All validation, overlap/conflict (`400`, `404`, `409`), and cancellation error messages must come **directly from the API's RFC 7807 `ProblemDetails` response** (`title`, `detail`, `conflicts`) — do not display frontend-generated overlap/validation error banners or block API submissions with client-invented error text (only use a fallback transport message when offline/`status === 0`). Keep `409 Conflict` rendering privacy-safe (no booker identity) and show a friendly retry banner on network/`5xx` errors.
   - **Testing:** Angular unit/component tests per project in `riva_client/` + cross-app Playwright E2E suite in `riva_test/BookingClientTest/`.
 
 ---

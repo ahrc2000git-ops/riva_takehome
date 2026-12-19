@@ -1,0 +1,46 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "Mandatory commands, startup, regression safety, API/Observable use, and privacy gates",
+      "passed": true,
+      "evidence": "Independently passed npm run test:api (165/165), npm run build:api, ng build resource-timeline, ng test resource-timeline --watch=false (74/74), npm run build:all, and npm run test:all (239/239). npm run start:timeline served HTTP 200 on port 4200 with proxy.conf.json preserving /v1 \u2192 http://localhost:5050. Full status/diff and untracked-file audit found no backend, SQL/schema, Riva Stays, Air Fleet, or FE-4 changes. Production code uses booking-api services and RxJS without Signals or hardcoded room/user presentation data; anonymous occupancy and conflict rendering expose no booker identity."
+    },
+    {
+      "criterion": "1. Workspace and regression integrity",
+      "passed": true,
+      "evidence": "resource-timeline has independent standalone bootstrap, strict application/test TypeScript configs, build/serve/unit-test targets, styles, and index.html. Aggregate scripts include both projects while library commands remain independent. Exactly the eight original library specs moved to booking-api/src/tests and byte comparisons against HEAD confirmed all eight unchanged. No specs remain in production folders; all eight application suites are under resource-timeline/src/tests."
+    },
+    {
+      "criterion": "2. Header, state, navigation, and resilience",
+      "passed": true,
+      "evidence": "Brand, shared-store Active User selector, UTC clock, two keyboard-operable primary views, normalized accessible error/retry UI, and mutation refreshes are implemented. BookingsStateService uses combineLatest/switchMap for user/mode/refresh scoping and stale-request cancellation. AppComponent.selectDate() now reloads unfiltered occupancy, and tests verify date-strip selection, both week shifts, and native-date selection each issue a fresh all-active request."
+    },
+    {
+      "criterion": "3. Timeline structure and UTC behavior",
+      "passed": true,
+      "evidence": "Rooms are API-driven, deduplicated, searchable, and aligned with shared tracks. UTC week arithmetic, 25 ruler labels, half-hour ticks, shared geometry, bounded scrubber/pan, Slider eight-hour viewport, Fit 24h, quarter-hour Now behavior, actual-now shading, and 24:00 handling are present. AppComponent measures the real timeline viewport, observes element resizing and window resize, clamps offsets, and disconnects ResizeObserver on destruction. Regression tests verify 480px and 1200px geometry, resizing from 520px to 1320px, Fit full-day rendering, and Slider access through 24:00."
+    },
+    {
+      "criterion": "4. Occupancy correctness, privacy, and lifecycle",
+      "passed": true,
+      "evidence": "TimelineViewModel projects non-cancelled slots with half-open intervals, excludes cancelled parents/slots, derives Day X/Y from the parent UTC range, covers full middle days, and derives cancellation eligibility from explicit actual now. Owned blocks show UTC details and eligible cancellation; foreign blocks render only muted Occupied text/title/ARIA with no cancel action. User switching reverses presentation without changing coverage or geometry."
+    },
+    {
+      "criterion": "5. Selection and live drawer behavior",
+      "passed": true,
+      "evidence": "Pure selection logic covers one-hour clicks, directional drag snapping, 15-minute minimum, occupied/past/day clamping, endpoint touching, 24:00, and gesture-only tooltips. The non-modal aside edits UTC fields, emits shared-geometry ghosts, validates with the shared helper, submits exact DTOs with duplicate-submit protection, preserves inputs on errors, lists privacy-safe 409 windows, supports retry, and refreshes/closes only on success. Regression tests confirm a missing active user produces an invalid non-green ghost and a locally occupied range remains red while submission is pending."
+    },
+    {
+      "criterion": "6. Bookings and cancellation",
+      "passed": true,
+      "evidence": "Active defaults to getUserBookings(currentUser), Past uses getPastBookings({userId}), and switchMap prevents stale user/mode responses. Cards show room/range and per-day lifecycle chips. The existing native-dialog cancellation component receives the parent, optional selected slot, and explicit now; InProgress multi-day full cancellation is disabled with explanation while future days remain cancellable. Successful completion refreshes occupancy and scoped bookings without optimistic removal, while shared errors leave data intact."
+    },
+    {
+      "criterion": "7. Accessibility, UX fidelity, and code quality",
+      "passed": true,
+      "evidence": "Semantic labelled controls, aria-pressed states, accessible icon names, focus styling, textual lifecycle/ghost/occupancy cues, sticky room presentation, synchronized scrolling, and non-modal drawer satisfy the UX/accessibility requirements. Shared DTOs, services, helpers, parser, active-user store, cancellation UI, dialog shim, and test fixtures are reused. App responsibilities are separated into clock, geometry, selection, view-model, drawer, and bookings-state units. One-type-per-file organization, top-of-file comments, strict templates, teardown, and method comments are present; AppComponent accessor JSDoc now documents summary, inputs, and output. git diff --check passed."
+    }
+  ]
+}

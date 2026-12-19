@@ -1,0 +1,54 @@
+@if (bookings.length === 0) {
+  <p class="empty-state">No bookings in this view.</p>
+} @else {
+  <div class="booking-list">
+    @for (booking of bookings; track booking.bookingId) {
+      <article class="booking-card">
+        <div class="booking-card__heading">
+          <div>
+            <h3>{{ booking.roomName }}</h3>
+            <p>{{ booking.startUtc }} → {{ booking.endUtc }}</p>
+          </div>
+          <span class="lifecycle lifecycle--{{ bookingLifecycle(booking) }}">{{ bookingLifecycle(booking) }}</span>
+        </div>
+
+        <ul class="slot-list" aria-label="UTC booking days">
+          @for (slot of booking.slots; track slot.bookingSlotId) {
+            <li>
+              <span>{{ slot.dateUtc }}</span>
+              <span data-testid="slot-chip" class="slot-chip slot-chip--{{ slotLifecycle(slot) }}">
+                {{ slotLifecycle(slot) }}
+              </span>
+              <span>{{ slot.startUtc.slice(11, 16) }}–{{ slot.endUtc.slice(11, 16) }} UTC</span>
+              @if (showDayCancellation(booking, slot)) {
+                <button type="button" (click)="openDayCancellation(booking, slot)">
+                  Cancel Day {{ slot.dateUtc }}
+                </button>
+              }
+            </li>
+          }
+        </ul>
+
+        @if (showFullCancellation(booking)) {
+          <button
+            type="button"
+            [disabled]="fullCancellationDisabled(booking)"
+            (click)="openFullCancellation(booking)"
+          >
+            {{ isMultiDay(booking) ? 'Cancel Entire Booking' : 'Cancel Booking' }}
+          </button>
+          @if (isMultiDay(booking) && fullCancellationDisabled(booking)) {
+            <p class="cancellation-note">This booking has started; only future days can be cancelled.</p>
+          }
+        }
+      </article>
+    }
+  </div>
+
+  <riva-cancel-booking-dialog
+    [booking]="dialogBooking ?? bookings[0]"
+    [selectedSlot]="dialogSlot"
+    [nowUtc]="nowUtc"
+    (cancelCompleted)="onCancelCompleted()"
+  />
+}

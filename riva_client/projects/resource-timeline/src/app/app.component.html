@@ -1,0 +1,238 @@
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <div>
+      <h1>Riva Workspace — Resource Timeline</h1>
+      <p>Exclusive resources, one clear UTC day.</p>
+    </div>
+  </div>
+
+  <div class="header-tools">
+    <label class="active-user-label">
+      Active User
+      <select name="activeUser" (change)="selectActiveUser($event)" aria-label="Active User">
+        @for (user of users$ | async; track user.userId) {
+          <option [value]="user.userId" [selected]="user.userId === activeUser?.userId">{{ user.name }}</option>
+        }
+      </select>
+    </label>
+    <span class="clock-pill" aria-label="Current UTC time">{{ nowUtc.slice(0, 16) }} UTC</span>
+  </div>
+</header>
+
+<nav class="primary-nav" aria-label="Primary views">
+  <button
+    type="button"
+    data-testid="primary-view"
+    [attr.aria-pressed]="primaryView === 'Timeline Board'"
+    (click)="setPrimaryView('Timeline Board')"
+  >Timeline Board</button>
+  <button
+    type="button"
+    data-testid="primary-view"
+    [attr.aria-pressed]="primaryView === 'Bookings'"
+    (click)="setPrimaryView('Bookings')"
+  >Bookings</button>
+</nav>
+
+@if (loadError !== null) {
+  <div class="load-error" data-testid="load-error" role="alert">
+    <div><strong>{{ loadError.title }}</strong><span>{{ loadError.detail }}</span></div>
+    <button type="button" (click)="retryLoad()">Retry</button>
+  </div>
+}
+
+<main class="app-main">
+  @if (primaryView === 'Timeline Board') {
+    <section class="timeline-panel" aria-labelledby="timeline-heading">
+      <div class="timeline-title-row">
+        <div>
+          <p class="eyebrow">24-hour UTC occupancy</p>
+          <h2 id="timeline-heading">Timeline Board</h2>
+        </div>
+        <label class="date-jump">
+          Jump to UTC date
+          <input type="date" name="selectedDate" [value]="selectedDateUtc" (change)="selectDateFromInput($event)">
+        </label>
+      </div>
+
+      <div class="timeline-toolbar">
+        <div class="date-strip" aria-label="Seven UTC dates">
+          <button type="button" class="icon-button" aria-label="Previous seven days" (click)="shiftWeek(-1)">‹</button>
+          @for (date of dateStrip; track date) {
+            <button
+              type="button"
+              class="date-button"
+              [class.date-button--selected]="date === selectedDateUtc"
+              [attr.aria-pressed]="date === selectedDateUtc"
+              (click)="selectDate(date)"
+            >{{ date }}</button>
+          }
+          <button type="button" class="icon-button" aria-label="Next seven days" (click)="shiftWeek(1)">›</button>
+        </div>
+        <div class="view-tools">
+          <label>
+            <span class="sr-only">Filter rooms by name</span>
+            <input name="roomSearch" type="search" placeholder="Filter rooms…" [value]="roomSearch" (input)="updateRoomSearch($event)">
+          </label>
+          <div class="zoom-control" aria-label="Timeline zoom">
+            <button type="button" [attr.aria-pressed]="zoom === 'Slider'" (click)="setZoom('Slider')">Slider</button>
+            <button type="button" [attr.aria-pressed]="zoom === 'Fit 24h'" (click)="setZoom('Fit 24h')">Fit 24h</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="timeline-board">
+        <div class="room-column">
+          <div class="room-column__ruler">Rooms</div>
+          @for (room of filteredRooms; track room.roomId) {
+            <div class="room-row" data-testid="room-row" [attr.data-room-id]="room.roomId">{{ room.roomName }}</div>
+          } @empty {
+            <div class="room-empty">No rooms match.</div>
+          }
+        </div>
+
+        <div class="timeline-viewport" #timelineViewport>
+          <div class="timeline-canvas" [style.width.px]="canvasWidth" [style.transform]="'translateX(' + (-scrollOffset) + 'px)'">
+            <div class="timeline-ruler" aria-label="24-hour UTC ruler">
+              @for (label of hourlyLabels; track label; let hour = $index) {
+                <span data-testid="ruler-hour" class="ruler-hour" [style.left.px]="hourOffset(hour)">{{ label }}</span>
+              }
+              @for (tick of halfHourTicks; track tick; let index = $index) {
+                <span data-testid="half-hour-tick" class="half-hour-tick" [style.left.px]="halfHourOffset(index)"></span>
+              }
+            </div>
+
+            @for (room of filteredRooms; track room.roomId) {
+              <div
+                class="timeline-track"
+                role="row"
+                [attr.aria-label]="room.roomName + ' UTC timeline'"
+                (pointerdown)="onTrackPointerDown($event, room)"
+                (pointermove)="onTrackPointerMove($event)"
+                (pointerup)="onTrackPointerUp($event)"
+                (pointercancel)="cancelGesture()"
+              >
+                @for (block of occupancyFor(room.roomId); track block.selectedSlot.bookingSlotId) {
+                  <div
+                    data-testid="occupancy-block"
+                    class="occupancy-block"
+                    [class.occupancy-block--owned]="block.owned"
+                    [class.occupancy-block--anonymous]="!block.owned"
+                    [style.left.px]="timeOffset(block.startUtc)"
+                    [style.width.px]="timeWidth(block.startUtc, block.endUtc)"
+                    [attr.title]="block.title"
+                    [attr.aria-label]="block.ariaLabel"
+                  >
+                    <span>{{ block.text }}</span>
+                    @if (block.canCancel) {
+                      <button type="button" (click)="openTimelineCancellation(block)">Cancel</button>
+                    }
+                  </div>
+                }
+
+                @if (gestureProposal !== null && gesture?.roomId === room.roomId) {
+                  <div
+                    class="active-selection"
+                    data-testid="active-selection"
+                    [style.left.px]="timeOffset(gestureProposal!.startUtc)"
+                    [style.width.px]="timeWidth(gestureProposal!.startUtc, gestureProposal!.endUtc)"
+                  >Selected UTC range</div>
+                }
+
+                @if (ghost !== null && ghost.roomId === room.roomId && visibleGhostRange() !== null) {
+                  <div
+                    class="timeline-ghost timeline-ghost--{{ ghost.state }}"
+                    data-testid="timeline-ghost"
+                    [attr.data-state]="ghost.state"
+                    [style.left.px]="timeOffset(visibleGhostRange()!.startUtc)"
+                    [style.width.px]="timeWidth(visibleGhostRange()!.startUtc, visibleGhostRange()!.endUtc)"
+                  >{{ ghost.state === 'available' ? 'Available preview' : ghost.state === 'occupied' ? 'Occupied preview' : 'Invalid preview' }}</div>
+                }
+              </div>
+            }
+
+            @if (pastShadeWidth > 0) {
+              <div
+                class="past-shade"
+                data-testid="past-shade"
+                [style.width.px]="pastShadeWidth"
+                [attr.data-through-utc]="nowUtc"
+                aria-label="Elapsed past time is unavailable"
+              ></div>
+            }
+            @if (nowMarker !== null) {
+              <div
+                class="now-marker"
+                data-testid="now-marker"
+                [style.left.px]="nowMarker.left"
+                [attr.data-time-utc]="nowMarker.timeUtc"
+              ><span>{{ nowMarker.label }}</span></div>
+            }
+            @if (gestureTooltip !== null) {
+              <div class="gesture-tooltip" data-testid="gesture-tooltip" [style.left.px]="timeOffset(gestureProposal!.startUtc)">
+                {{ gestureTooltip }}
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="scroll-controls">
+        <button type="button" class="icon-button" aria-label="Pan timeline left" (click)="pan(-1)">‹</button>
+        <label>
+          <span class="sr-only">Horizontal timeline position</span>
+          <input
+            type="range"
+            name="timelineScrubber"
+            min="0"
+            [max]="maximumScroll"
+            [value]="scrollOffset"
+            [disabled]="maximumScroll === 0"
+            (input)="scrub($event)"
+            aria-label="Horizontal timeline position"
+          >
+        </label>
+        <button type="button" class="icon-button" aria-label="Pan timeline right" (click)="pan(1)">›</button>
+        <span>{{ zoom === 'Slider' ? '8-hour viewport · 15-minute selection' : 'Full UTC day' }}</span>
+      </div>
+    </section>
+  } @else {
+    <section class="bookings-panel" aria-labelledby="bookings-heading">
+      <div class="bookings-heading-row">
+        <div><p class="eyebrow">Current active user only</p><h2 id="bookings-heading">Bookings</h2></div>
+        <div class="booking-modes" aria-label="Booking lifecycle view">
+          <button type="button" [attr.aria-pressed]="bookingsMode === 'Active'" (click)="setBookingsMode('Active')">Active</button>
+          <button type="button" [attr.aria-pressed]="bookingsMode === 'Past'" (click)="setBookingsMode('Past')">Past</button>
+        </div>
+      </div>
+      <riva-bookings-view
+        [bookings]="scopedBookings"
+        [nowUtc]="nowUtc"
+        (refreshRequested)="refreshAfterMutation()"
+      />
+    </section>
+  }
+
+  <riva-booking-drawer
+    [rooms]="rooms"
+    [activeUser]="activeUser"
+    [selection]="drawerSelection"
+    [activeBookings]="activeBookings"
+    [visibleDateUtc]="selectedDateUtc"
+    [nowUtc]="nowUtc"
+    (bookingCreated)="onBookingCreated()"
+    (dismissed)="dismissDrawer()"
+    (ghostChanged)="onGhostChanged($event)"
+  />
+</main>
+
+@if (cancellationBooking !== null) {
+  <riva-cancel-booking-dialog
+    #timelineCancellationDialog
+    [booking]="cancellationBooking"
+    [selectedSlot]="cancellationSlot"
+    [nowUtc]="nowUtc"
+    (cancelCompleted)="onTimelineCancelCompleted()"
+  />
+}

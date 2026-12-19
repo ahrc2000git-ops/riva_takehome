@@ -98,7 +98,7 @@ Build the **Riva Stays** Angular application (`projects/riva-stays`, served on `
      - Renders a card (`The <roomName> Suite` + subtle `room: <roomName>` badge + deterministic theme accent) **if and only if the room has at least one bookable 15-minute UTC slot open** for the selected day/range.
      - If a room is **100% booked** across the selected day/range, **do NOT render a card** (show a subtle count like *"1 room fully booked for these dates"*).
      - If a room is **partially booked**, display its remaining open UTC window(s) directly on the card so the user knows which slots are free.
-   - **1-Click Reserve `<dialog>`:** Clicking **"Book Stay"** opens a native `<dialog>` pre-filled with the suite and selected (or first open) UTC window, enforcing 15m/14d/90d validation, calling `POST /v1/bookings`, and displaying privacy-safe `409 Conflict` UTC windows on conflict.
+   - **1-Click Reserve `<dialog>`:** Clicking **"Book Stay"** opens a native `<dialog>` pre-filled with the suite and selected (or first open) UTC window, calling `POST /v1/bookings` and displaying **all error responses (`400`, `404`, `409` with `conflicts`, `5xx`) directly from the API's RFC 7807 `ProblemDetails` payload** (no frontend-generated validation or overlap error banners).
    - **No-Availability Recovery (`S3`):** If all DB rooms are fully booked for the chosen dates, show an empty state with a 1-click **"Jump to Next Available Window"** button computed from live `GET /v1/bookings` data.
 3. **My Stays (`Q4`):**
    - Lists **only `InProgress` and `Upcoming` bookings** (`endUtc > nowUtc`) for the active user selected in the top dropdown (`GET /v1/users/{userId}/bookings`), with an optional secondary toggle to view `Past` stays (`GET /v1/bookings/past?userId=...`).

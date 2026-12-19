@@ -1,0 +1,91 @@
+@if (isOpen) {
+  <aside class="booking-drawer" aria-label="Create booking">
+    <div class="drawer-heading">
+      <div>
+        <p class="eyebrow">Live UTC preview</p>
+        <h2>Create booking</h2>
+      </div>
+      <button type="button" class="icon-button" aria-label="Close booking drawer" (click)="dismiss()">×</button>
+    </div>
+
+    <form (submit)="$event.preventDefault(); submit()">
+      <label>
+        Room
+        <select name="roomId" [value]="roomId" (input)="onControlEdit('roomId', $event)" (change)="onControlEdit('roomId', $event)">
+          @for (room of rooms; track room.roomId) {
+            <option [value]="room.roomId" [selected]="room.roomId === roomId">{{ room.roomName }}</option>
+          }
+        </select>
+      </label>
+
+      <div class="field-grid">
+        <label>
+          Start date (UTC)
+          <input name="startDate" type="date" [value]="startDate" (input)="onControlEdit('startDate', $event)" (change)="onControlEdit('startDate', $event)">
+        </label>
+        <label>
+          Start time (UTC)
+          <input name="startTime" type="time" step="900" [value]="startTime" (input)="onControlEdit('startTime', $event)" (change)="onControlEdit('startTime', $event)">
+        </label>
+        <label>
+          End date (UTC)
+          <input name="endDate" type="date" [value]="endDate" (input)="onControlEdit('endDate', $event)" (change)="onControlEdit('endDate', $event)">
+        </label>
+        <label>
+          End time (UTC)
+          <input name="endTime" type="time" step="900" [value]="endTime" (input)="onControlEdit('endTime', $event)" (change)="onControlEdit('endTime', $event)">
+        </label>
+      </div>
+
+      <p class="drawer-range" aria-label="Proposed UTC time range">
+        <output name="proposedRange">{{ startTime }}–{{ endTime }} UTC</output>
+      </p>
+
+      <div
+        data-testid="drawer-ghost"
+        class="ghost-preview ghost-preview--{{ ghostState }}"
+        [attr.data-state]="ghostState"
+        aria-live="polite"
+      >
+        @switch (ghostState) {
+          @case ('available') { <strong>Available / open</strong><span>Green ghost: no known occupancy overlap.</span> }
+          @case ('occupied') { <strong>Occupied overlap</strong><span>Red ghost: choose another UTC window.</span> }
+          @default { <strong>Valid selection required</strong><span>Complete valid future UTC fields to show a green ghost.</span> }
+        }
+      </div>
+
+      @if (creationError !== null) {
+        <div class="drawer-alert" role="alert">
+          <strong>{{ creationError.title }}</strong>
+          <p>{{ creationError.detail }}</p>
+          @if (conflicts.length > 0) {
+            <ul aria-label="Conflicting UTC windows">
+              @for (conflict of conflicts; track conflict.startUtc + conflict.endUtc) {
+                <li>{{ conflict.startUtc }} → {{ conflict.endUtc }}</li>
+              }
+            </ul>
+          }
+          @if (creationError.retryable) {
+            <button type="button" (click)="retry()">Retry creation</button>
+          }
+        </div>
+      } @else if (validationMessages.length > 0) {
+        <div class="drawer-alert" role="alert">
+          <strong>Check the booking window</strong>
+          <ul>
+            @for (message of validationMessages; track message) {
+              <li>{{ message }}</li>
+            }
+          </ul>
+        </div>
+      }
+
+      <div class="drawer-actions">
+        <button type="button" (click)="dismiss()" [disabled]="pending">Cancel</button>
+        <button type="submit" class="primary" [disabled]="pending">
+          Create booking
+        </button>
+      </div>
+    </form>
+  </aside>
+}
