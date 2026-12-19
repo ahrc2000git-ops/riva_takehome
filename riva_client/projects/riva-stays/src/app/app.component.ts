@@ -1,0 +1,425 @@
+// API-backed Riva Stays shell and finder with blank UTC controls, suite cards, jump recovery, and coordinated refresh.
+import { AsyncPipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import {
+  ActiveUserStoreService,
+  BookingsApiService,
+  ProblemDetailsErrorParser,
+  RoomsApiService,
+} from 'booking-api';
+import type {
+  ApiProblemError,
+  BookingResponse,
+  RoomResponse,
+  UserResponse,
+} from 'booking-api';
+import { Observable, Subscription } from 'rxjs';
+import { MyStaysStateService } from './my-stays/my-stays-state.service';
+import { MyStaysComponent } from './my-stays/my-stays.component';
+import type { MyStaysMode } from './my-stays/my-stays-mode';
+import { ReserveDialogComponent } from './reserve/reserve-dialog.component';
+import { StayAvailability } from './finder/stay-availability';
+import { StayClockService } from './finder/stay-clock.service';
+import { StayPresets } from './finder/stay-presets';
+import { StaySearch } from './finder/stay-search';
+import type { StayTimeOption } from './finder/stay-time-option';
+import type { SuiteAvailability } from './finder/suite-availability';
+import type { UtcInterval } from './finder/utc-interval';
+
+@Component({
+  selector: 'riva-root',
+  standalone: true,
+  imports: [AsyncPipe, MyStaysComponent, ReserveDialogComponent],
+  templateUrl: './app.component.html',
+  styleUrl: './app.component.css',
+})
+export class AppComponent implements OnInit, OnDestroy {
+  readonly users$: Observable<UserResponse[]>;
+
+  rooms: RoomResponse[] = [];
+  activeBookings: BookingResponse[] = [];
+  scopedBookings: BookingResponse[] = [];
+  activeUser: UserResponse | null = null;
+  primaryView: 'Find a Stay' | 'My Stays' = 'Find a Stay';
+  staysMode: MyStaysMode = 'Active';
+  checkInDate = '';
+  checkInTime = '';
+  checkOutDate = '';
+  checkOutTime = '';
+  nowUtc: string;
+  loadError: ApiProblemError | null = null;
+  jumpFeedback = '';
+  reserveRoom: RoomResponse | null = null;
+  reserveOpenWindows: UtcInterval[] = [];
+
+  @ViewChild(ReserveDialogComponent)
+  private reserveDialog?: ReserveDialogComponent;
+
+  private readonly subscriptions = new Subscription();
+  private lastFailedOperation: 'users' | 'rooms' | 'occupancy' | 'stays' | null = null;
+
+  /**
+   * Creates the shell with shared stores/endpoints and a deterministic app clock without initial HTTP calls.
+   * Inputs: injected API/state/clock collaborators. Output: blank finder controls and explicit current UTC state.
+   */
+  constructor(
+    readonly activeUserStore: ActiveUserStoreService,
+    private readonly roomsApi: RoomsApiService,
+    private readonly bookingsApi: BookingsApiService,
+    readonly myStaysState: MyStaysStateService,
+    private readonly clock: StayClockService,
+    private readonly changeDetector: ChangeDetectorRef,
+  ) {
+    this.users$ = this.activeUserStore.users$;
+    this.nowUtc = this.clock.nowUtc().toISOString();
+  }
+
+  /**
+   * Starts API loads, clock/active-user subscriptions, and hidden-but-live scoped My Stays state.
+   * Inputs: none. Output: live users, rooms, unfiltered occupancy, and cancellable user-scoped bookings.
+   */
+  ngOnInit(): void {
+    this.subscriptions.add(this.activeUserStore.activeUser$.subscribe((user) => {
+      this.activeUser = user;
+    }));
+    this.subscriptions.add(this.myStaysState.bookings$.subscribe((bookings) => {
+      this.scopedBookings = bookings;
+    }));
+    this.subscriptions.add(this.myStaysState.errors$.subscribe((error) => {
+      if (error !== null) {
+        this.setLoadError(error, 'stays');
+      } else if (this.lastFailedOperation === 'stays') {
+        this.clearLoadError('stays');
+      }
+    }));
+    this.subscriptions.add(this.clock.clockUtc$.subscribe((now) => {
+      this.nowUtc = now.toISOString();
+    }));
+    this.loadUsers();
+    this.loadRooms();
+    this.loadOccupancy();
+  }
+
+  /**
+   * Tears down every app-owned clock, store, state, and HTTP subscription.
+   * Inputs: none. Output: no background polling or in-flight app request remains owned by this shell.
+   */
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
+  }
+
+  /**
+   * Selects only an API-loaded user through the shared store; finder occupancy is intentionally unchanged.
+   * Inputs: native Active User select event. Output: immediate user-scoped My Stays replacement.
+   */
+  selectActiveUser(event: Event): void {
+    this.activeUserStore.selectUser((event.target as HTMLSelectElement).value);
+  }
+
+  /**
+   * Switches between the exactly two primary application views.
+   * Inputs: Find a Stay or My Stays. Output: selected navigation state without discarding finder values.
+   */
+  setPrimaryView(view: 'Find a Stay' | 'My Stays'): void {
+    this.primaryView = view;
+  }
+
+  /**
+   * Selects Active or Past scoped endpoint behavior for My Stays.
+   * Inputs: desired mode. Output: reactive switchMap scope change and selected toggle state.
+   */
+  setStaysMode(mode: MyStaysMode): void {
+    this.staysMode = mode;
+    this.myStaysState.setMode(mode);
+  }
+
+  /**
+   * Updates one finder control and quietly recalculates only complete eligible ranges.
+   * Inputs: control name and native event. Output: retained value and cleared stale jump feedback.
+   */
+  onFinderControl(
+    control: 'checkInDate' | 'checkInTime' | 'checkOutDate' | 'checkOutTime',
+    event: Event,
+  ): void {
+    this[control] = (event.target as HTMLInputElement | HTMLSelectElement).value;
+    this.jumpFeedback = '';
+  }
+
+  /**
+   * Prevents native search-form submission from reloading the standalone application.
+   * Inputs: submit event. Output: prevented navigation; all finder work remains reactive.
+   */
+  onSearchSubmit(event: Event): void {
+    event.preventDefault();
+  }
+
+  /**
+   * Applies one locked dynamic UTC preset to all four controls and immediately reveals recalculated cards.
+   * Inputs: Tonight, Weekend · 2 Nights, or Day-Use · 4h. Output: populated custom selectors from the injected clock.
+   */
+  applyPreset(preset: 'Tonight' | 'Weekend · 2 Nights' | 'Day-Use · 4h'): void {
+    const now = this.clock.nowUtc();
+    const range = preset === 'Tonight'
+      ? StayPresets.tonight(now)
+      : preset === 'Weekend · 2 Nights'
+        ? StayPresets.weekend(now)
+        : StayPresets.dayUse(now);
+    this.setRangeFromInterval(range);
+    this.jumpFeedback = '';
+  }
+
+  /**
+   * Returns the current UTC calendar date for both native date-input minima.
+   * Inputs: none. Output: YYYY-MM-DD from explicit nowUtc.
+   */
+  get currentUtcDate(): string {
+    return this.nowUtc.slice(0, 10);
+  }
+
+  /**
+   * Supplies all accessible quarter-hour choices for a finder date.
+   * Inputs: selected YYYY-MM-DD value. Output: 96 options with today choices at or before now disabled.
+   */
+  timeOptions(dateUtc: string): StayTimeOption[] {
+    return StaySearch.timeOptions(dateUtc, this.nowUtc);
+  }
+
+  /**
+   * Builds the selected interval only when all four controls form a complete eligible finder range.
+   * Inputs: current controls and explicit now. Output: half-open UTC range or null without validation messaging.
+   */
+  get selectedRange(): UtcInterval | null {
+    if (!this.checkInDate || !this.checkInTime || !this.checkOutDate || !this.checkOutTime) {
+      return null;
+    }
+    const range = {
+      startUtc: `${this.checkInDate}T${this.checkInTime}:00Z`,
+      endUtc: `${this.checkOutDate}T${this.checkOutTime}:00Z`,
+    };
+    return StaySearch.isEligibleRange(range, this.nowUtc) ? range : null;
+  }
+
+  /**
+   * Calculates each API room independently and omits every room without a 15-minute free interval.
+   * Inputs: current rooms, unfiltered active BookingSlots, and selected range. Output: renderable suite cards.
+   */
+  get availableSuites(): SuiteAvailability[] {
+    const selected = this.selectedRange;
+    if (selected === null) {
+      return [];
+    }
+    return this.rooms
+      .map((room) => ({
+        room,
+        openWindows: StayAvailability.openWindows(room.roomId, selected, this.activeBookings),
+      }))
+      .filter((suite) => suite.openWindows.length > 0);
+  }
+
+  /**
+   * Counts omitted API rooms only for a complete eligible search.
+   * Inputs: current API rooms and calculated cards. Output: zero or the number fully booked for this range.
+   */
+  get unavailableCount(): number {
+    return this.selectedRange === null ? 0 : this.rooms.length - this.availableSuites.length;
+  }
+
+  /**
+   * Determines the all-rooms-unavailable empty state without mislabeling an empty API room response.
+   * Inputs: current rooms/range/cards. Output: true only when at least one room exists and none is bookable.
+   */
+  get showNoAvailability(): boolean {
+    return this.rooms.length > 0 && this.selectedRange !== null && this.availableSuites.length === 0;
+  }
+
+  /**
+   * Formats the live clock pill using UTC fields and avoids live-region announcement of every tick.
+   * Inputs: none. Output: readable UTC timestamp text.
+   */
+  get clockText(): string {
+    return `UTC · ${this.nowUtc.slice(0, 10)} · ${this.nowUtc.slice(11, 19)}`;
+  }
+
+  /**
+   * Delegates deterministic suite accent selection to stable room identity.
+   * Inputs: API room. Output: stable CSS accent value.
+   */
+  accentFor(room: RoomResponse): string {
+    return StayAvailability.accentFor(room);
+  }
+
+  /**
+   * Opens the native Reserve dialog with fixed suite and selected/open-window prefill information.
+   * Inputs: renderable suite card model. Output: configured modal and no POST until explicit submission.
+   */
+  openReserve(suite: SuiteAvailability): void {
+    if (this.selectedRange === null) {
+      return;
+    }
+    this.reserveRoom = suite.room;
+    this.reserveOpenWindows = suite.openWindows;
+    this.changeDetector.detectChanges();
+    this.reserveDialog?.open();
+  }
+
+  /**
+   * Searches all loaded rooms in 15-minute steps for the globally earliest same-duration full opening.
+   * Inputs: current eligible range, rooms, and unfiltered live occupancy. Output: populated controls or neutral horizon feedback.
+   */
+  jumpToNextWindow(): void {
+    const selected = this.selectedRange;
+    if (selected === null || this.rooms.length === 0) {
+      return;
+    }
+    const next = StaySearch.findNextWindow(
+      this.rooms, this.activeBookings, selected, this.clock.nowUtc(),
+    );
+    if (next === null) {
+      this.jumpFeedback = 'No same-duration conflict-free window exists within the 90-day horizon.';
+      return;
+    }
+    this.setRangeFromInterval(next);
+    this.jumpFeedback = '';
+  }
+
+  /**
+   * Refreshes both unfiltered finder occupancy and current hidden/visible user-scoped stays after creation.
+   * Inputs: created response is not needed. Output: two coordinated API refreshes while finder values remain intact.
+   */
+  onBookingCreated(): void {
+    this.reserveRoom = null;
+    this.reserveOpenWindows = [];
+    this.refreshAfterMutation();
+  }
+
+  /**
+   * Refreshes the same two views after either parent-stay or single-night shared cancellation succeeds.
+   * Inputs: none. Output: unfiltered occupancy and current My Stays requests without optimistic data removal.
+   */
+  onStayCancellationCompleted(): void {
+    this.refreshAfterMutation();
+  }
+
+  /**
+   * Reissues the actual failed load category, including forced user-store retry or current scoped refresh.
+   * Inputs: none. Output: replacement HTTP operation without a page reload.
+   */
+  retryFailedLoad(): void {
+    switch (this.lastFailedOperation) {
+      case 'users':
+        this.loadUsers(true);
+        break;
+      case 'rooms':
+        this.loadRooms();
+        break;
+      case 'occupancy':
+        this.loadOccupancy();
+        break;
+      case 'stays':
+        this.myStaysState.refresh();
+        break;
+      case null:
+        break;
+    }
+  }
+
+  /**
+   * Writes all four native UTC controls from one interval.
+   * Inputs: preset or next-window UTC interval. Output: synchronized date/time values and immediate getter-based rerender.
+   */
+  private setRangeFromInterval(range: UtcInterval): void {
+    this.checkInDate = range.startUtc.slice(0, 10);
+    this.checkInTime = range.startUtc.slice(11, 16);
+    this.checkOutDate = range.endUtc.slice(0, 10);
+    this.checkOutTime = range.endUtc.slice(11, 16);
+  }
+
+  /**
+   * Triggers the shared post-mutation refresh pair.
+   * Inputs: none. Output: finder and My Stays reloads independent of primary-view visibility.
+   */
+  private refreshAfterMutation(): void {
+    this.loadOccupancy();
+    this.myStaysState.refresh();
+  }
+
+  /**
+   * Loads or force-retries users through the sole shared active-user store.
+   * Inputs: forceReload for retry. Output: cached API users, automatic selection, and normalized accessible failures.
+   */
+  private loadUsers(forceReload = false): void {
+    const request = forceReload
+      ? this.activeUserStore.retryLoadUsers()
+      : this.activeUserStore.loadUsers();
+    this.subscriptions.add(request.subscribe({
+      next: () => this.clearLoadError('users'),
+      error: (error: unknown) => this.setLoadError(this.normalizeError(error), 'users'),
+    }));
+  }
+
+  /**
+   * Loads the fixed first room page and retains API order for availability and jump tie-breaking.
+   * Inputs: none. Output: room DTO array or normalized load banner.
+   */
+  private loadRooms(): void {
+    this.subscriptions.add(this.roomsApi.getAllRooms().subscribe({
+      next: (rooms) => {
+        this.rooms = rooms;
+        this.clearLoadError('rooms');
+      },
+      error: (error: unknown) => this.setLoadError(ProblemDetailsErrorParser.parse(error as HttpErrorResponse), 'rooms'),
+    }));
+  }
+
+  /**
+   * Loads active bookings with no date or room filters for arbitrary ranges and future jump calculations.
+   * Inputs: none. Output: unfiltered BookingSlot occupancy or normalized load banner.
+   */
+  private loadOccupancy(): void {
+    this.subscriptions.add(this.bookingsApi.getActiveBookings().subscribe({
+      next: (bookings) => {
+        this.activeBookings = bookings;
+        this.clearLoadError('occupancy');
+      },
+      error: (error: unknown) => this.setLoadError(
+        ProblemDetailsErrorParser.parse(error as HttpErrorResponse), 'occupancy',
+      ),
+    }));
+  }
+
+  /**
+   * Records one visible load failure and its concrete retry operation.
+   * Inputs: normalized problem and category. Output: accessible banner model.
+   */
+  private setLoadError(
+    error: ApiProblemError,
+    operation: 'users' | 'rooms' | 'occupancy' | 'stays',
+  ): void {
+    this.loadError = error;
+    this.lastFailedOperation = operation;
+    this.changeDetector.markForCheck();
+  }
+
+  /**
+   * Clears only the currently displayed category after successful retry/new load.
+   * Inputs: successful category. Output: removed stale banner when it owns that category.
+   */
+  private clearLoadError(operation: 'users' | 'rooms' | 'occupancy' | 'stays'): void {
+    if (this.lastFailedOperation === operation) {
+      this.loadError = null;
+      this.lastFailedOperation = null;
+    }
+  }
+
+  /**
+   * Preserves already-normalized shared-store errors while parsing raw HttpErrorResponse values.
+   * Inputs: unknown failed load value. Output: privacy-safe ApiProblemError with exact API text retained.
+   */
+  private normalizeError(error: unknown): ApiProblemError {
+    if (error !== null && typeof error === 'object' && 'kind' in error && 'title' in error && 'detail' in error) {
+      return error as ApiProblemError;
+    }
+    return ProblemDetailsErrorParser.parse(error as HttpErrorResponse);
+  }
+}

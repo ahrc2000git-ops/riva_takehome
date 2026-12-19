@@ -1,0 +1,60 @@
+@if (visibleBookings.length === 0) {
+  <p class="empty-state">No stays in this view.</p>
+} @else {
+  <div class="stay-list">
+    @for (booking of visibleBookings; track booking.bookingId) {
+      <article class="stay-card" data-testid="stay-card" [attr.data-booking-id]="booking.bookingId">
+        <header class="stay-heading">
+          <div>
+            <p class="eyebrow">Boutique itinerary</p>
+            <h3>The {{ booking.roomName }} Suite</h3>
+            <p class="stay-range">{{ booking.startUtc }} → {{ booking.endUtc }}</p>
+          </div>
+          <span class="lifecycle lifecycle--{{ bookingLifecycle(booking) }}">{{ bookingLifecycle(booking) }}</span>
+        </header>
+
+        <h4>UTC days and nights</h4>
+        <ul class="night-list" aria-label="Returned UTC stay nights">
+          @for (slot of visibleSlots(booking); track slot.bookingSlotId) {
+            <li data-testid="stay-night" [attr.data-slot-id]="slot.bookingSlotId">
+              <div>
+                <strong>{{ slot.dateUtc }}</strong>
+                <span class="night-range">{{ slot.startUtc }} → {{ slot.endUtc }}</span>
+                <span class="night-status">{{ slotLifecycle(slot) }}</span>
+              </div>
+              @if (showNightCancellation(booking, slot)) {
+                <button type="button" class="night-action" (click)="openNightCancellation(booking, slot)">
+                  Drop This Night · {{ slot.dateUtc }}
+                </button>
+              }
+            </li>
+          }
+        </ul>
+
+        @if (showFullCancellation(booking)) {
+          <button
+            type="button"
+            class="stay-action"
+            [disabled]="fullCancellationDisabled(booking)"
+            (click)="openFullCancellation(booking)"
+          >Cancel Entire Stay</button>
+          @if (isMultiDay(booking) && fullCancellationDisabled(booking)) {
+            <p class="lock-note">This stay has started; Cancel Entire Stay is locked. Future nights may still be dropped.</p>
+          }
+        }
+        @if (mode === 'Past') {
+          <p class="read-only">Past stays are read-only.</p>
+        }
+      </article>
+    }
+  </div>
+}
+
+@if (dialogBooking ?? visibleBookings[0]; as cancellationBooking) {
+  <riva-cancel-booking-dialog
+    [booking]="cancellationBooking"
+    [selectedSlot]="dialogSlot"
+    [nowUtc]="nowUtc"
+    (cancelCompleted)="onCancelCompleted()"
+  />
+}

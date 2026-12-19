@@ -82,6 +82,51 @@
           }
         }
       }
+    },
+    "riva-stays": {
+      "projectType": "application",
+      "root": "projects/riva-stays",
+      "sourceRoot": "projects/riva-stays/src",
+      "prefix": "riva",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "projects/riva-stays/src/main.ts",
+            "index": "projects/riva-stays/src/index.html",
+            "tsConfig": "projects/riva-stays/tsconfig.app.json",
+            "styles": [
+              "projects/riva-stays/src/styles.css"
+            ]
+          },
+          "configurations": {
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "projects/riva-stays/tsconfig.spec.json",
+            "setupFiles": [
+              "projects/riva-stays/src/test-setup.ts"
+            ]
+          }
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "configurations": {
+            "development": {
+              "buildTarget": "riva-stays:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        }
+      }
     }
   }
 }

@@ -7,9 +7,10 @@
     "ng": "ng",
     "build:api": "ng build booking-api --configuration production",
     "test:api": "ng test booking-api --watch=false",
-    "build:all": "npm run build:api && ng build resource-timeline",
-    "test:all": "npm run test:api && ng test resource-timeline --watch=false",
-    "start:timeline": "ng serve resource-timeline --port 4200"
+    "build:all": "npm run build:api && ng build resource-timeline && ng build riva-stays",
+    "test:all": "npm run test:api && ng test resource-timeline --watch=false && ng test riva-stays --watch=false",
+    "start:timeline": "ng serve resource-timeline --port 4200",
+    "start:stays": "ng serve riva-stays --port 4201"
   },
   "dependencies": {
     "@angular/common": "22.3.4",

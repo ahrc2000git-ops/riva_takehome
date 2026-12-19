@@ -55,8 +55,8 @@
 - **R3 (Bookings Tab):** Scoped strictly to the active user; defaults to **Active (`InProgress` + `Upcoming`)** with a **Past** toggle (`GET /v1/bookings/past?userId=...`), displaying per-day slot badges (`Past`, `InProgress`, `Upcoming`) and individual **Cancel Day** actions on unstarted days.
 
 ### App 2 — Riva Stays (`projects/riva-stays`, `:4201`)
-- **S1 / S1-S2b (Blank Default & Past Disabling):**
-  - Check-in Date/Time and Check-out Date/Time default to **blank** on initial load, displaying a clean prompt (*"Select Check-in and Check-out dates (UTC) to view available suites"*).
+- **S1 / S1-S2b (Blank Default, Immediate Today Cards & Past Disabling):**
+  - Check-in Date/Time and Check-out Date/Time default to **blank** on initial load, **while immediately displaying suite cards for all DB rooms that have at least one open 15-minute UTC slot remaining today (UTC)** (still omitting any room 100% booked for today). Once the user selects Check-in / Check-out dates, cards filter dynamically to that chosen range.
   - **Past dates are greyed out and unselectable** (`min` attribute / disabled past date cells); when Today is selected, **past UTC times (`<= nowUtc`) are disabled/unselectable**.
   - Quick presets (`Tonight`, `Weekend · 2 Nights`, `Day-Use · 4h`) remain available as one-click helpers, and 15-minute UTC time selectors are always accessible.
 - **S2 / S1-S2b (Dynamic Cards for Partial/Full Availability):**

@@ -1,0 +1,46 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "Mandatory gates and regression integrity",
+      "passed": true,
+      "evidence": "From riva_client/, ng build riva-stays and ng test riva-stays --watch=false passed with 8 files and 104 tests. build:api, resource-timeline build, build:all, test:api, resource-timeline tests, and test:all all exited 0; aggregate suites passed 171 booking-api, 99 resource-timeline, and 104 Riva Stays tests. npm run start:stays served the standalone app at http://localhost:4201/."
+    },
+    {
+      "criterion": "Workspace integration and regression integrity",
+      "passed": true,
+      "evidence": "riva_client/angular.json registers complete application build/serve/unit-test targets; strict app/spec tsconfigs extend the strict workspace configuration. package.json has the exact start:stays and ordered aggregate scripts. test-setup.ts reuses booking-api's native-dialog shim. All production files are under src/app or bootstrap/style files, and all eight specs are under src/tests. No proxy configuration, suite skipping, dependency addition, or live-database requirement was found."
+    },
+    {
+      "criterion": "Shell, search controls, clock, and presets",
+      "passed": true,
+      "evidence": "app.component.* implements the exact brand, shared-store Active User selector, accessible UTC clock, two selected-state views, four initially blank controls, exact prompt, UTC minima and 15-minute option disabling, and API load retry. stay-clock.service.ts centralizes system-clock access. stay-presets.ts and stay-search.ts implement dynamic Tonight, Weekend, Day-Use, nextStart, eligibility, and 90-day rules using supplied UTC instants."
+    },
+    {
+      "criterion": "Availability mathematics and suite presentation",
+      "passed": true,
+      "evidence": "AppComponent calls RoomsApiService.getAllRooms() and unfiltered BookingsApiService.getActiveBookings(). stay-availability.ts ignores cancelled parents/slots, clips with strict half-open overlap, merges touching/overlapping slots, subtracts occupancy, and enforces the 15-minute minimum. Cards are emitted only for rooms with open windows, show exact API-derived titles/badges and ordered windows, use stable room-identity accents, and expose no booker identity. Zero-room and all-booked states are distinct."
+    },
+    {
+      "criterion": "Reserve dialog and no-availability recovery",
+      "passed": true,
+      "evidence": "reserve-dialog.component.* uses native showModal(), closedby=any, aria-labelledby, contained scrolling, outside-pointer fallback, pending dismissal guards, full/earliest-open prefill, exact createBooking DTO serialization, pending deduplication, retained inputs, shared ProblemDetails parsing, ordered privacy-safe conflicts, and retry. submit() has no finder eligibility, overlap, duration, or horizon gate. stay-search.ts performs global API-order, same-duration, 15-minute next-window search with horizon exhaustion feedback."
+    },
+    {
+      "criterion": "My Stays lifecycle and cancellation",
+      "passed": true,
+      "evidence": "my-stays-state.service.ts combines active user, mode, and refresh with switchMap, startWith([]), and scoped Active/Past endpoints. my-stays.component.* filters active lifecycles/end times, derives multi-day structure from the parent UTC projection, renders returned non-cancelled nights, reuses CancelBookingDialogComponent, and locks parent deletion for InProgress multi-day stays while allowing only future-night cancellation. Successful shared cancellation triggers both occupancy and scoped-stays refreshes without optimistic removal."
+    },
+    {
+      "criterion": "Resilience, accessibility, and UX fidelity",
+      "passed": true,
+      "evidence": "Users, rooms, occupancy, and stays failures produce accessible banners retaining API title/detail and retry the concrete failed category. Reserve and cancellation failures remain in their dialogs. Native controls, semantic headings/navigation/articles/lists, visible focus, textual lifecycle and lock states, alert/status semantics, responsive suite layouts, and ivory/sand/forest/terracotta styling are present. No inline DOM handlers or redundant dialog ARIA roles were found."
+    },
+    {
+      "criterion": "Architecture, DRY, conventions, and full-diff audit",
+      "passed": true,
+      "evidence": "The implementation reuses booking-api DTOs, API services, active-user store, UTC helpers, ProblemDetails parser, cancellation dialog, dialog shim, and booking/HTTP test fixtures. Availability, presets, search, clock, state, Reserve, and My Stays responsibilities are separated with RxJS and explicit teardown. Files have summary comments and methods have JSDoc; one type/class/component per file and strict templates are maintained. git diff --check passed. Full status/diff and untracked-file inspection found only angular.json, package.json, and the new riva-stays project: no backend, FE-4, Air Fleet, unrelated application, Signals, proxy, or hardcoded production room/user changes."
+    }
+  ]
+}

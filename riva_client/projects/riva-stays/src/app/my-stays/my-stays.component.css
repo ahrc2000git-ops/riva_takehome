@@ -1,0 +1,25 @@
+/* Readable day/night itinerary hierarchy with explicit lifecycle text and cancellation locks. */
+.stay-list { display: grid; gap: 1rem; }
+.stay-card { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem; }
+.stay-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .75rem; }
+.stay-heading h3 { margin: 0 0 .35rem; color: var(--forest); font-size: 1.25rem; }
+.eyebrow { margin: 0 0 .25rem; color: var(--terracotta); text-transform: uppercase; letter-spacing: .12em; font: 700 .65rem sans-serif; }
+.stay-range, .night-range { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.stay-range { margin: 0; font-size: .8rem; }
+.lifecycle { border: 1px solid currentColor; border-radius: 999px; padding: .2rem .55rem; font: 700 .72rem sans-serif; }
+.lifecycle--Upcoming { color: var(--forest); background: #e9f2e9; }
+.lifecycle--InProgress { color: #795127; background: #f3ead9; }
+.lifecycle--Past, .lifecycle--Cancelled { color: var(--muted); background: #eee9df; }
+h4 { margin: 1rem 0 .4rem; color: var(--forest); }
+.night-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; }
+.night-list li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .55rem; border-top: 1px solid #e7ddcf; padding: .65rem 0; }
+.night-list li > div { display: grid; gap: .2rem; min-width: 0; }
+.night-range { font-size: .75rem; }
+.night-status { color: var(--muted); font: 700 .72rem sans-serif; }
+.night-action, .stay-action { border: 1px solid #963b32; border-radius: 6px; background: transparent; color: #7d2f27; padding: .45rem .65rem; font: 700 .78rem sans-serif; }
+.night-action:hover, .stay-action:hover { background: #fff0e9; }
+.stay-action { margin-top: .8rem; }
+.stay-action:disabled { border-color: #998c7b; color: #655e55; background: #eee9df; }
+.lock-note, .read-only, .empty-state { color: var(--muted); }
+.lock-note { border-radius: 7px; padding: .6rem; background: #f3ead9; color: #795127; }
+.read-only { margin-bottom: 0; }

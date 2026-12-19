@@ -1,0 +1,99 @@
+<dialog
+  #reserveDialog
+  closedby="any"
+  [attr.aria-labelledby]="headingId"
+  (cancel)="onDialogCancel($event)"
+>
+  <form class="reserve-form" novalidate>
+    <header class="dialog-heading">
+      <p class="eyebrow">Final review</p>
+      <h2 [id]="headingId">Reserve The {{ room.roomName }} Suite</h2>
+      <p><strong>The {{ room.roomName }} Suite</strong></p>
+      @if (activeUser) {
+        <p>Active User: {{ activeUser.name }}</p>
+      }
+    </header>
+
+    <div class="dialog-fields">
+      <div class="field">
+        <label [for]="headingId + '-check-in-date'">Check-in Date (UTC)</label>
+        <input
+          [id]="headingId + '-check-in-date'"
+          name="checkInDate"
+          type="date"
+          [value]="checkInDate"
+          (input)="onControlChange('checkInDate', $event)"
+          (change)="onControlChange('checkInDate', $event)"
+        >
+      </div>
+      <div class="field">
+        <label [for]="headingId + '-check-in-time'">Check-in Time (UTC)</label>
+        <select
+          [id]="headingId + '-check-in-time'"
+          name="checkInTime"
+          [value]="checkInTime"
+          (input)="onControlChange('checkInTime', $event)"
+          (change)="onControlChange('checkInTime', $event)"
+        >
+          <option value="">Select time</option>
+          @for (option of timeOptions(checkInDate); track option.value) {
+            <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+          }
+        </select>
+      </div>
+      <div class="field">
+        <label [for]="headingId + '-check-out-date'">Check-out Date (UTC)</label>
+        <input
+          [id]="headingId + '-check-out-date'"
+          name="checkOutDate"
+          type="date"
+          [value]="checkOutDate"
+          (input)="onControlChange('checkOutDate', $event)"
+          (change)="onControlChange('checkOutDate', $event)"
+        >
+      </div>
+      <div class="field">
+        <label [for]="headingId + '-check-out-time'">Check-out Time (UTC)</label>
+        <select
+          [id]="headingId + '-check-out-time'"
+          name="checkOutTime"
+          [value]="checkOutTime"
+          (input)="onControlChange('checkOutTime', $event)"
+          (change)="onControlChange('checkOutTime', $event)"
+        >
+          <option value="">Select time</option>
+          @for (option of timeOptions(checkOutDate); track option.value) {
+            <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+          }
+        </select>
+      </div>
+    </div>
+
+    @if (pending) {
+      <p role="status" aria-live="polite">Reserving… Please wait for the API result.</p>
+    }
+    @if (creationError) {
+      <div class="dialog-error" role="alert">
+        <strong>{{ creationError.title }}</strong>
+        <p>{{ creationError.detail }}</p>
+        @if (creationError.conflicts.length > 0) {
+          <ul class="conflict-list" aria-label="Occupied UTC windows">
+            @for (conflict of creationError.conflicts; track $index) {
+              <li>{{ conflict.startUtc }} → {{ conflict.endUtc }}</li>
+            }
+          </ul>
+        }
+        @if (creationError.retryable) {
+          <button type="button" [disabled]="pending" (click)="retry()">Retry Reservation</button>
+        }
+      </div>
+    }
+
+    <footer class="dialog-actions">
+      <button type="button" [disabled]="pending" (click)="dismiss()">Keep Searching</button>
+      <button type="button" class="primary" [disabled]="pending" (click)="submit()">
+        Reserve Suite
+      </button>
+    </footer>
+  </form>
+</dialog>

@@ -91,7 +91,7 @@ Build the **Riva Stays** Angular application (`projects/riva-stays`, served on `
    - Brand title (`Riva Stays — Boutique Suites`), Active User dropdown (`ActiveUserStoreService`), UTC clock pill, and 2 views: `Find a Stay` and `My Stays`.
    - Friendly error/retry banner on API/network/`5xx` errors.
 2. **Find a Stay (`S1`, `S2`, `S3`, `S1/S2-b`):**
-   - **Blank Initial State:** Check-in Date, Check-in Time (UTC), Check-out Date, and Check-out Time (UTC) start **blank** on initial load, displaying a clean prompt (*"Select Check-in and Check-out dates (UTC) to view available suites"*).
+   - **Blank Initial Inputs with Immediate Available Cards:** Check-in Date, Check-in Time (UTC), Check-out Date, and Check-out Time (UTC) start **blank** on initial load, **while immediately displaying suite cards for all DB rooms that have at least one open 15-minute UTC slot remaining today (UTC)** (still omitting any room 100% booked for today). Once the user enters Check-in / Check-out dates, cards filter dynamically to that chosen range.
    - **Past Disabling:** Past UTC dates are **greyed out and unselectable** (`min` attribute / disabled past dates); when Today is selected, past UTC times (`<= nowUtc`) are disabled/unselectable. Quick stay presets (`Tonight`, `Weekend · 2 Nights`, `Day-Use · 4h`) populate valid future UTC windows in one click; 15-minute UTC time selectors are always accessible.
    - **Dynamic DB Suite Cards (`S2`):**
      - Fetches rooms exclusively from `RoomsApiService` (`GET /v1/rooms?page=1&pageSize=50`) and active bookings from `GET /v1/bookings`.

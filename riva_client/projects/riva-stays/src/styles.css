@@ -1,0 +1,26 @@
+/* Global boutique palette, native-control defaults, focus visibility, and dialog containment. */
+:root {
+  color-scheme: light;
+  --ivory: #fbf7ef;
+  --sand: #eee2cf;
+  --paper: #fffdf8;
+  --terracotta: #a44e35;
+  --terracotta-dark: #783724;
+  --forest: #244d3f;
+  --forest-dark: #17382e;
+  --ink: #302c27;
+  --muted: #655e55;
+  --line: #dacdbb;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: var(--ink);
+  background: var(--ivory);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid #176e63; outline-offset: 3px; }
+[hidden] { display: none !important; }
+dialog, dialog::backdrop { overscroll-behavior: contain; }

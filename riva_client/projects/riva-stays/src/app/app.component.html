@@ -1,0 +1,163 @@
+<header class="topbar">
+  <div class="brand">
+    <span class="monogram" aria-hidden="true">R</span>
+    <div>
+      <p class="eyebrow">Small stays · remarkable suites</p>
+      <h1>Riva Stays — Boutique Suites</h1>
+    </div>
+  </div>
+  <div class="header-tools">
+    <span class="clock" data-testid="utc-clock" aria-label="Current UTC time">{{ clockText }}</span>
+    <div class="field">
+      <label for="activeUser">Active User</label>
+      <select id="activeUser" name="activeUser" aria-label="Active User"
+        [value]="activeUser?.userId ?? ''" (change)="selectActiveUser($event)">
+        @for (user of users$ | async; track user.userId) {
+          <option [value]="user.userId">{{ user.name }}</option>
+        }
+      </select>
+    </div>
+  </div>
+</header>
+
+<main>
+  @if (loadError) {
+    <section class="load-error" data-testid="load-error" role="alert">
+      <strong>{{ loadError.title }}</strong>
+      <p>{{ loadError.detail }}</p>
+      <button type="button" (click)="retryFailedLoad()">Retry</button>
+    </section>
+  }
+
+  <nav aria-label="Stay views" class="primary-nav">
+    <button type="button" data-testid="primary-view" [attr.aria-pressed]="primaryView === 'Find a Stay'"
+      (click)="setPrimaryView('Find a Stay')">Find a Stay</button>
+    <button type="button" data-testid="primary-view" [attr.aria-pressed]="primaryView === 'My Stays'"
+      (click)="setPrimaryView('My Stays')">My Stays</button>
+  </nav>
+
+  @if (primaryView === 'Find a Stay') {
+    <section aria-labelledby="findHeading">
+      <form class="search-panel" novalidate (submit)="onSearchSubmit($event)">
+        <h2 id="findHeading">Find your quiet corner.</h2>
+        <p class="hero-copy">Precise UTC availability, one remarkable suite at a time.</p>
+        <div class="search-grid">
+          <div class="field">
+            <label for="checkInDate">Check-in Date</label>
+            <input id="checkInDate" name="checkInDate" type="date" [min]="currentUtcDate"
+              [value]="checkInDate" (input)="onFinderControl('checkInDate', $event)"
+              (change)="onFinderControl('checkInDate', $event)">
+          </div>
+          <div class="field">
+            <label for="checkInTime">Check-in Time (UTC)</label>
+            <select id="checkInTime" name="checkInTime" [value]="checkInTime"
+              (input)="onFinderControl('checkInTime', $event)"
+              (change)="onFinderControl('checkInTime', $event)">
+              <option value="">Select time</option>
+              @for (option of timeOptions(checkInDate); track option.value) {
+                <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="checkOutDate">Check-out Date</label>
+            <input id="checkOutDate" name="checkOutDate" type="date" [min]="currentUtcDate"
+              [value]="checkOutDate" (input)="onFinderControl('checkOutDate', $event)"
+              (change)="onFinderControl('checkOutDate', $event)">
+          </div>
+          <div class="field">
+            <label for="checkOutTime">Check-out Time (UTC)</label>
+            <select id="checkOutTime" name="checkOutTime" [value]="checkOutTime"
+              (input)="onFinderControl('checkOutTime', $event)"
+              (change)="onFinderControl('checkOutTime', $event)">
+              <option value="">Select time</option>
+              @for (option of timeOptions(checkOutDate); track option.value) {
+                <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+              }
+            </select>
+          </div>
+        </div>
+        <div class="presets" aria-label="Quick stay presets">
+          <button type="button" (click)="applyPreset('Tonight')">Tonight</button>
+          <button type="button" (click)="applyPreset('Weekend · 2 Nights')">Weekend · 2 Nights</button>
+          <button type="button" (click)="applyPreset('Day-Use · 4h')">Day-Use · 4h</button>
+        </div>
+      </form>
+
+      @if (selectedRange === null) {
+        <p class="finder-prompt" data-testid="finder-prompt">Select Check-in and Check-out dates (UTC) to view available suites</p>
+      } @else {
+        <section aria-labelledby="availableHeading" class="results">
+          <div class="results-heading">
+            <div>
+              <p class="eyebrow">Open UTC windows</p>
+              <h2 id="availableHeading">Available for Your Dates</h2>
+            </div>
+            @if (rooms.length > 0 && unavailableCount > 0) {
+              <p class="unavailable-count" data-testid="unavailable-count">
+                {{ unavailableCount }} {{ unavailableCount === 1 ? 'room' : 'rooms' }} fully booked for these dates
+              </p>
+            }
+          </div>
+
+          @if (availableSuites.length > 0) {
+            <div class="suite-grid">
+              @for (suite of availableSuites; track suite.room.roomId) {
+                <article class="suite-card" data-testid="suite-card" [attr.data-room-id]="suite.room.roomId"
+                  [attr.data-accent]="accentFor(suite.room)" [style.--suite-accent]="accentFor(suite.room)">
+                  <div class="suite-art" aria-hidden="true"><span></span></div>
+                  <div class="suite-body">
+                    <h3>The {{ suite.room.roomName }} Suite</h3>
+                    <span class="room-badge">room: {{ suite.room.roomName }}</span>
+                    <h4>Open UTC windows</h4>
+                    <ul class="open-windows">
+                      @for (window of suite.openWindows; track window.startUtc) {
+                        <li data-testid="open-window">{{ window.startUtc }} → {{ window.endUtc }}</li>
+                      }
+                    </ul>
+                    <button type="button" class="book-stay" (click)="openReserve(suite)">Book Stay</button>
+                  </div>
+                </article>
+              }
+            </div>
+          }
+
+          @if (showNoAvailability) {
+            <div class="no-availability">
+              <h3>No suite is open for this exact range.</h3>
+              <p>Keep the same duration and search every API suite for the next conflict-free UTC window.</p>
+              <button type="button" (click)="jumpToNextWindow()">Jump to Next Available Window</button>
+            </div>
+          } @else if (rooms.length === 0) {
+            <p class="empty-state">No suites were returned by the API.</p>
+          }
+          @if (jumpFeedback) {
+            <p class="jump-feedback" role="status">{{ jumpFeedback }}</p>
+          }
+        </section>
+      }
+    </section>
+  } @else {
+    <section aria-labelledby="staysHeading">
+      <div class="results-heading">
+        <div>
+          <p class="eyebrow">Your itinerary, day by day</p>
+          <h2 id="staysHeading">My Stays</h2>
+        </div>
+      </div>
+      <div class="stay-filters" aria-label="My Stays lifecycle view">
+        <button type="button" [attr.aria-pressed]="staysMode === 'Active'" (click)="setStaysMode('Active')">Active</button>
+        <button type="button" [attr.aria-pressed]="staysMode === 'Past'" (click)="setStaysMode('Past')">Past</button>
+      </div>
+      <riva-my-stays [bookings]="scopedBookings" [nowUtc]="nowUtc" [mode]="staysMode"
+        (refreshRequested)="onStayCancellationCompleted()" />
+    </section>
+  }
+</main>
+
+@if (reserveRoom) {
+  @if (selectedRange; as range) {
+    <riva-reserve-dialog [room]="reserveRoom" [activeUser]="activeUser" [selectedRange]="range"
+      [openWindows]="reserveOpenWindows" [nowUtc]="nowUtc" (bookingCreated)="onBookingCreated()" />
+  }
+}

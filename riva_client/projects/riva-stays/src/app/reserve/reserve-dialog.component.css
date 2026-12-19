@@ -1,0 +1,32 @@
+/* Native Reserve layout with contained scrolling, readable UTC errors, and responsive controls. */
+dialog {
+  width: min(620px, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--paper);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+dialog::backdrop { background: rgb(28 40 32 / 58%); overscroll-behavior: contain; }
+.reserve-form { margin: 0; }
+.dialog-heading { padding: 1.2rem 1.3rem .5rem; }
+.dialog-heading h2 { margin: 0 0 .75rem; color: var(--forest); font-weight: 500; }
+.dialog-heading p { margin-bottom: .35rem; }
+.eyebrow { color: var(--terracotta); text-transform: uppercase; letter-spacing: .12em; font: 700 .7rem sans-serif; }
+.dialog-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; padding: .6rem 1.3rem 1rem; }
+.field { display: grid; gap: .3rem; }
+.field label { color: var(--muted); font: 700 .78rem sans-serif; }
+input, select { min-width: 0; min-height: 44px; border: 1px solid #998c7b; border-radius: 7px; background: #fffefa; color: var(--ink); padding: .5rem .6rem; }
+.dialog-error { margin: 0 1.3rem 1rem; border: 1px solid #d3957f; border-radius: 8px; padding: .8rem; background: #fff0e9; color: #792d26; overflow-wrap: anywhere; }
+.dialog-error strong, .dialog-error p { display: block; margin: 0 0 .45rem; }
+.conflict-list { padding-left: 1.2rem; font: .8rem ui-monospace, monospace; }
+.conflict-list li { margin: .35rem 0; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; padding: 1rem 1.3rem; border-top: 1px solid var(--line); }
+.dialog-actions button, .dialog-error button { border: 1px solid #a99883; border-radius: 7px; padding: .55rem .8rem; background: var(--paper); color: var(--forest); }
+.dialog-actions .primary { border-color: var(--terracotta-dark); background: var(--terracotta); color: white; }
+button:disabled { opacity: .58; }
+[role='status'] { margin: 0 1.3rem 1rem; }
+@media (max-width: 480px) { .dialog-fields { grid-template-columns: 1fr; } }
