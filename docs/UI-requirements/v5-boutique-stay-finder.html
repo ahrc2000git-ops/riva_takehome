@@ -1,0 +1,361 @@
+<!doctype html>
+<!--
+  Riva Stays prototype: a standalone boutique-suite finder with editable UTC
+  searches, live occupancy, native reservation/cancellation dialogs, daily
+  midnight splitting, and in-memory Active/Past stay management.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Riva Stays — Boutique Suites</title>
+  <style>
+    :root { --ivory: #fbf7ef; --sand: #eee2cf; --paper: #fffdf8; --terra: #a44e35; --terra-dark: #783724; --forest: #244d3f; --forest-2: #17382e; --ink: #302c27; --muted: #6a6258; --line: #dacdbb; --red: #963b32; --red-soft: #fff0e9; --green-soft: #e9f2e9; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--ivory); color: var(--ink); font-family: Georgia, "Times New Roman", serif; line-height: 1.5; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid #176e63; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .topbar { padding: 1.1rem clamp(1rem, 4vw, 3.5rem); background: var(--paper); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+    .brand { display: flex; align-items: center; gap: .8rem; }
+    .monogram { width: 45px; height: 45px; display: grid; place-items: center; border: 1px solid var(--terra); border-radius: 50% 50% 45% 45%; color: var(--terra); font-size: 1.35rem; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { font-size: 1.35rem; font-weight: 500; margin-bottom: .1rem; color: var(--forest-2); }
+    .eyebrow { margin: 0 0 .15rem; font: 700 .65rem -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: .17em; text-transform: uppercase; color: var(--terra); }
+    .header-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .clock { border-radius: 999px; padding: .48rem .75rem; background: var(--forest); color: white; font-size: .76rem; white-space: nowrap; }
+    .field { display: grid; gap: .28rem; min-width: 0; }
+    .field label { font: 700 .75rem -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--muted); }
+    input, select { min-height: 43px; max-width: 100%; border: 1px solid #998c7b; border-radius: 7px; background: #fffefa; color: var(--ink); padding: .5rem .6rem; }
+    main { width: min(1450px, 100%); margin: auto; padding: 1.4rem clamp(.8rem, 3vw, 2.5rem) 4rem; }
+    nav { display: flex; gap: 1.2rem; border-bottom: 1px solid var(--line); margin-bottom: 1.4rem; }
+    .view-tab { border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--muted); padding: .55rem .2rem; font-weight: 700; }
+    .view-tab[aria-selected="true"] { color: var(--forest); border-bottom-color: var(--terra); }
+    .hero { position: relative; overflow: hidden; background: var(--sand); border-radius: 18px; padding: clamp(1rem, 3vw, 2rem); }
+    .hero::after { content: ""; position: absolute; width: 210px; height: 210px; right: -70px; top: -90px; border: 35px solid rgb(164 78 53 / 10%); border-radius: 50%; pointer-events: none; }
+    .hero h2 { color: var(--forest-2); font-size: clamp(1.35rem, 3vw, 2rem); font-weight: 500; margin-bottom: .3rem; }
+    .hero-copy { color: var(--muted); margin-bottom: 1.2rem; }
+    .search-grid { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4, minmax(125px, 1fr)); gap: .75rem; }
+    .presets { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .85rem; position: relative; z-index: 1; }
+    .preset, .soft-button { border: 1px solid #a99883; background: rgb(255 253 248 / 75%); color: var(--forest); border-radius: 999px; padding: .48rem .75rem; font: 700 .79rem -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .preset:hover, .soft-button:hover { background: white; border-color: var(--terra); }
+    .search-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin-top: 1rem; }
+    .duration { margin: 0; color: var(--forest-2); font-size: 1.05rem; }
+    .count { border-radius: 999px; background: var(--forest); color: white; padding: .38rem .7rem; font: 700 .78rem -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .feedback { border: 1px solid #d3957f; background: var(--red-soft); color: #792d26; border-radius: 8px; padding: .7rem .85rem; margin-top: .8rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: .86rem; overflow-wrap: anywhere; }
+    .feedback:empty { display: none; }
+    .feedback.success { background: var(--green-soft); border-color: #7ca28a; color: var(--forest-2); }
+    .results-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin: 1.7rem 0 .8rem; }
+    .results-heading h2 { margin: 0; color: var(--forest-2); font-weight: 500; }
+    .results-heading p { margin: 0; color: var(--muted); font-size: .85rem; }
+    .suite-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+    .suite-card { overflow: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgb(68 47 30 / 5%); min-width: 0; }
+    .suite-art { height: 115px; position: relative; overflow: hidden; background: linear-gradient(145deg, #d5b99c, #f0dbc2); }
+    .suite-art::before { content: ""; position: absolute; width: 105px; height: 80px; left: 15%; bottom: -15px; border-radius: 50px 50px 0 0; background: var(--forest); box-shadow: 90px 22px 0 -20px #b46748; opacity: .9; }
+    .suite-art::after { content: ""; position: absolute; width: 38px; height: 58px; right: 15%; top: 20px; border: 5px solid #fff5df; border-bottom: 0; border-radius: 22px 22px 0 0; }
+    .suite-card:nth-child(3n+2) .suite-art { background: linear-gradient(145deg, #b8c4ae, #e8ddc4); }
+    .suite-card:nth-child(3n+2) .suite-art::before { background: var(--terra); }
+    .suite-card:nth-child(3n) .suite-art { background: linear-gradient(145deg, #ccb5a8, #e8d6b8); }
+    .suite-body { padding: 1rem; }
+    .suite-body h3 { margin-bottom: .3rem; color: var(--forest-2); font-size: 1.08rem; }
+    .industry { color: var(--muted); margin-bottom: .55rem; font-size: .86rem; }
+    .badge { display: inline-block; width: fit-content; border-radius: 999px; background: #eee8dc; color: #5c554b; padding: .15rem .45rem; font: .68rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .availability-strip { display: flex; gap: 3px; height: 8px; margin: .85rem 0; }
+    .availability-strip span { flex: 1; border-radius: 3px; background: #b7cabb; }
+    .availability-strip span.busy { background: #c68870; }
+    .primary { border: 1px solid var(--terra-dark); background: var(--terra); color: white; border-radius: 7px; padding: .58rem .8rem; font: 700 .84rem -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .primary:hover { background: var(--terra-dark); }
+    .reserve { width: 100%; }
+    .unavailable { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+    .unavailable-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+    .unavailable-card { background: #eee9df; color: #635d54; border: 1px solid #d3cabd; border-radius: 10px; padding: .9rem; opacity: .86; }
+    .conflict-list { padding-left: 1.1rem; font: .76rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .empty { padding: 1rem; color: var(--muted); }
+    .stay-tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+    .filter { border: 1px solid #9d8f7d; border-radius: 999px; padding: .45rem .75rem; background: var(--paper); color: var(--forest); font-weight: 700; }
+    .filter.active { background: var(--forest); color: white; border-color: var(--forest); }
+    .mine-note { color: var(--muted); font-size: .82rem; margin-left: auto; align-self: center; }
+    .stay-list { display: grid; gap: 1rem; }
+    .stay-card { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem; }
+    .stay-head { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: .7rem; }
+    .stay-head h2 { color: var(--forest); margin-bottom: .25rem; font-size: 1.2rem; }
+    .stay-head p { margin-bottom: .3rem; }
+    .stay-range { font: .8rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    details { margin-top: .8rem; }
+    summary { cursor: pointer; color: var(--terra-dark); font-weight: 700; padding: .35rem 0; }
+    .night-list { list-style: none; padding: 0; display: grid; gap: .5rem; }
+    .night { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .55rem; border-top: 1px solid #e7ddcf; padding: .65rem 0; }
+    .night-window { font: .78rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .danger { border: 1px solid var(--red); background: transparent; color: #7d2f27; border-radius: 6px; padding: .4rem .6rem; font: 700 .78rem -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .danger:hover { background: var(--red-soft); }
+    .lock { background: #f3ead9; color: #795127; border-radius: 7px; padding: .6rem; font-size: .82rem; }
+    dialog { width: min(580px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 0; border-radius: 15px; color: var(--ink); background: var(--paper); overscroll-behavior: contain; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop { background: rgb(28 40 32 / 58%); overscroll-behavior: contain; }
+    .dialog-head { padding: 1.1rem 1.2rem .6rem; }
+    .dialog-head h2 { margin: 0; color: var(--forest); font-weight: 500; }
+    .dialog-body { padding: .4rem 1.2rem 1rem; }
+    .dialog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+    .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .55rem; padding: .9rem 1.2rem; border-top: 1px solid var(--line); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .82rem; }
+    @media (max-width: 980px) { .suite-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 700px) { .search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .suite-grid, .unavailable-grid { grid-template-columns: 1fr; } .mine-note { width: 100%; margin-left: 0; } }
+    @media (max-width: 430px) { .search-grid, .dialog-grid { grid-template-columns: 1fr; } .clock { white-space: normal; } main { padding-inline: .65rem; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="monogram" aria-hidden="true">R</span><div><p class="eyebrow">Small stays · remarkable suites</p><h1>Riva Stays — Boutique Suites</h1></div></div>
+    <div class="header-tools"><span class="clock" aria-label="Fixed simulated UTC clock">UTC · 2026-12-17 · 14:30</span><div class="field"><label for="activeUser">Active User</label><select id="activeUser"></select></div></div>
+  </header>
+  <main>
+    <nav aria-label="Stay views"><button type="button" class="view-tab" data-view="find" aria-selected="true">Find a Stay</button><button type="button" class="view-tab" data-view="stays" aria-selected="false">My Stays</button></nav>
+    <section id="findView" aria-labelledby="findHeading">
+      <form id="searchForm" class="hero" novalidate>
+        <h2 id="findHeading">Find your quiet corner.</h2><p class="hero-copy">Fifteen distinctive suites. One precise UTC availability window.</p>
+        <div class="search-grid">
+          <div class="field"><label for="checkinDate">Check-in date (UTC)</label><input id="checkinDate" type="date" value="2026-12-18" required></div>
+          <div class="field"><label for="checkinTime">Check-in time (UTC)</label><input id="checkinTime" type="time" step="900" value="15:00" required></div>
+          <div class="field"><label for="checkoutDate">Check-out date (UTC)</label><input id="checkoutDate" type="date" value="2026-12-19" required></div>
+          <div class="field"><label for="checkoutTime">Check-out time (UTC)</label><input id="checkoutTime" type="time" step="900" value="11:00" required></div>
+        </div>
+        <div class="presets" aria-label="Stay presets"><button type="button" class="preset" data-preset="tonight">Tonight (1 Night)</button><button type="button" class="preset" data-preset="weekend">Weekend (2 Nights)</button><button type="button" class="preset" data-preset="dayuse">Day-Use (4h Today)</button><button type="button" class="preset" data-preset="custom">Custom 15m UTC</button></div>
+        <div class="search-meta"><p class="duration" id="durationSummary" aria-live="polite">1 night · 20h</p><span class="count" id="availabilityCount" aria-live="polite"></span></div>
+        <div id="searchFeedback" class="feedback" role="status" aria-live="polite"></div>
+      </form>
+      <div class="results-heading"><div><h2>Available for Your Dates</h2><p>Exclusive suites with no overlapping active UTC slots.</p></div></div>
+      <section id="availableGrid" class="suite-grid" aria-label="Available suites"></section>
+      <section class="unavailable" aria-labelledby="unavailableHeading"><div class="results-heading"><div><h2 id="unavailableHeading">Unavailable for Selected Dates</h2><p>Every overlapping window is shown without guest identity.</p></div></div><div id="unavailableGrid" class="unavailable-grid"></div></section>
+    </section>
+    <section id="staysView" aria-labelledby="staysHeading" hidden>
+      <div class="results-heading"><div><p class="eyebrow">Your itinerary, day by day</p><h2 id="staysHeading">My Stays</h2></div></div>
+      <div class="stay-tools"><button type="button" class="filter active" data-filter="active">Active</button><button type="button" class="filter" data-filter="past">Past</button><span class="mine-note" id="mineNote">Showing all guests · switch Active User to focus on your stays</span></div>
+      <div id="stayList" class="stay-list"></div>
+    </section>
+  </main>
+  <dialog id="reserveDialog" closedby="any" aria-labelledby="reserveDialogTitle">
+    <form id="reserveForm" novalidate>
+      <div class="dialog-head"><p class="eyebrow">Final review</p><h2 id="reserveDialogTitle">Reserve Suite</h2></div>
+      <div class="dialog-body"><p id="reserveSummary"></p><div class="dialog-grid">
+        <div class="field"><label for="reserveStartDate">Check-in date (UTC)</label><input id="reserveStartDate" type="date" required></div>
+        <div class="field"><label for="reserveStartTime">Check-in time (UTC)</label><input id="reserveStartTime" type="time" step="900" required></div>
+        <div class="field"><label for="reserveEndDate">Check-out date (UTC)</label><input id="reserveEndDate" type="date" required></div>
+        <div class="field"><label for="reserveEndTime">Check-out time (UTC)</label><input id="reserveEndTime" type="time" step="900" required></div>
+      </div><div id="reserveFeedback" class="feedback" role="alert" aria-live="assertive"></div></div>
+      <div class="dialog-actions"><button type="button" class="soft-button" data-close-reserve>Keep Searching</button><button type="submit" class="primary">Confirm Reservation</button></div>
+    </form>
+  </dialog>
+  <dialog id="cancelDialog" closedby="any" aria-labelledby="cancelDialogTitle">
+    <div class="dialog-head"><p class="eyebrow">Itinerary change</p><h2 id="cancelDialogTitle">Cancel stay</h2></div>
+    <div class="dialog-body" id="cancelDialogBody"></div><div class="dialog-actions" id="cancelDialogActions"></div>
+  </dialog>
+  <script>
+    "use strict";
+    const NOW_UTC = "2026-12-17T14:30:00Z";
+    const HORIZON_UTC = "2027-03-17T14:30:00Z";
+    const NOW_MS = Date.parse(NOW_UTC), HORIZON_MS = Date.parse(HORIZON_UTC);
+    const MAX_DURATION_MS = 14 * 86400000;
+    const USERS = ["Alice", "Bob", "Charlie", "David", "Emma", "Frank", "Grace", "Henry", "Isabella", "Jack", "Katherine", "Liam", "Mia", "Noah", "Olivia"];
+    const RESOURCES = ["Iron Man", "Batman", "Wonder Woman", "Spider-Man", "Captain America", "Black Widow", "Thor", "Hulk", "Black Panther", "Doctor Strange", "Scarlet Witch", "Captain Marvel", "Ant-Man", "Wasp", "Hawkeye"];
+    const SUITE_LABELS = ["Loft", "Penthouse", "Atelier", "Garden Suite", "Sky Residence", "Courtyard Room", "Terrace Suite", "Greenhouse", "Grand Residence", " Observatory", "Tower Suite", "Sunroom", "Hideaway", "Pool House", "Hillside Room"];
+    const SEEDS = [
+      ["Iron Man", "Alice", "2026-12-15T10:00:00Z", "2026-12-15T12:00:00Z"],
+      ["Iron Man", "Alice", "2026-12-17T16:00:00Z", "2026-12-17T17:30:00Z"],
+      ["Iron Man", "Frank", "2026-12-17T19:00:00Z", "2026-12-17T20:30:00Z"],
+      ["Batman", "Bob", "2026-12-18T01:30:00Z", "2026-12-18T02:30:00Z"],
+      ["Batman", "Charlie", "2026-12-17T18:00:00Z", "2026-12-17T20:00:00Z"],
+      ["Wonder Woman", "David", "2026-12-16T10:00:00Z", "2026-12-19T14:00:00Z"],
+      ["Spider-Man", "Grace", "2026-12-29T23:00:00Z", "2026-12-30T01:30:00Z"],
+      ["Thor", "Emma", "2026-12-17T13:00:00Z", "2026-12-17T15:30:00Z"],
+      ["Black Panther", "Alice", "2026-12-20T15:00:00Z", "2026-12-22T11:00:00Z"]
+    ];
+    let sequence = 0, activeUser = "Alice", currentFilter = "active", mineOnly = false;
+    let bookings = [], reserveResource = null, cancelContext = null;
+
+    // Escapes dynamic markup values; accepts any value and returns HTML-safe text.
+    function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+    // Builds a host-independent ISO instant; accepts date/time controls and returns trailing-Z text.
+    function combineUtc(date, time) { return `${date}T${/^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time}Z`; }
+    // Formats a UTC millisecond instant; accepts milliseconds and returns ISO text.
+    function formatUtc(ms) { return new Date(ms).toISOString().replace(".000Z", "Z"); }
+    // Splits into non-empty daily half-open ranges; accepts ID/bounds and returns ascending slots.
+    function splitDailySlots(parentId, startMs, endMs) {
+      const slots = []; let cursor = startMs;
+      while (cursor < endMs) {
+        const d = new Date(cursor), midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1), slotEnd = Math.min(endMs, midnight);
+        slots.push({ id: `${parentId}-slot-${slots.length + 1}`, startUtc: formatUtc(cursor), endUtc: formatUtc(slotEnd), cancelled: false }); cursor = slotEnd;
+      }
+      return slots;
+    }
+    // Builds one parent with children; accepts resource/booker/ISO range and returns a booking.
+    function makeParent(resource, booker, startUtc, endUtc) {
+      const id = `stay-${++sequence}`;
+      return { id, resource, booker, startUtc, endUtc, cancelled: false, slots: splitDailySlots(id, Date.parse(startUtc), Date.parse(endUtc)) };
+    }
+    // Derives lifecycle at the fixed clock; accepts range/cancel flag and returns a state.
+    function lifecycle(startUtc, endUtc, cancelled) {
+      if (cancelled) return "Cancelled";
+      if (Date.parse(startUtc) > NOW_MS) return "Upcoming";
+      if (Date.parse(endUtc) <= NOW_MS) return "Past";
+      return "InProgress";
+    }
+    // Derives parent state independently with empty-parent rollup; accepts parent and returns state.
+    function parentState(parent) { return lifecycle(parent.startUtc, parent.endUtc, parent.cancelled || !parent.slots.some(s => !s.cancelled)); }
+    // Finds all active half-open overlaps; accepts resource/bounds and returns identity-free sorted windows.
+    function findConflicts(resource, startMs, endMs) {
+      const found = [];
+      bookings.forEach(parent => { if (parent.resource !== resource || parent.cancelled) return; parent.slots.forEach(slot => { if (!slot.cancelled && Date.parse(slot.startUtc) < endMs && Date.parse(slot.endUtc) > startMs) found.push({ startUtc: slot.startUtc, endUtc: slot.endUtc }); }); });
+      return found.sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
+    }
+    // Enforces UTC grid, duration, now/horizon and occupancy; accepts range and returns a result.
+    function validateRange(resource, startUtc, endUtc) {
+      const start = Date.parse(startUtc), end = Date.parse(endUtc), errors = [];
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return { errors: ["Enter valid check-in and check-out UTC dates and times."], conflicts: [] };
+      if (start % 900000 !== 0 || end % 900000 !== 0 || new Date(start).getUTCSeconds() || new Date(end).getUTCSeconds()) errors.push("Check-in and check-out must use 15-minute boundaries with zero seconds and milliseconds.");
+      if (end <= start) errors.push("Check-out must be after check-in, with a minimum stay of 15 minutes.");
+      if (end - start > MAX_DURATION_MS) errors.push("A stay cannot exceed exactly 14 days.");
+      if (start < NOW_MS) errors.push("Check-in cannot be in the past; use fixed now 2026-12-17T14:30:00Z or later.");
+      if (end > HORIZON_MS) errors.push("Check-out exceeds the 90-day horizon, 2027-03-17T14:30:00Z.");
+      return { errors, conflicts: errors.length ? [] : findConflicts(resource, start, end), start, end };
+    }
+    // Creates parent and all daily slots atomically; accepts range and returns success or feedback.
+    function createBooking(resource, startUtc, endUtc) {
+      const result = validateRange(resource, startUtc, endUtc);
+      if (result.errors.length || result.conflicts.length) return result;
+      const parent = makeParent(resource, activeUser, startUtc, endUtc); bookings.push(parent); return { ...result, parent };
+    }
+    // Reads search controls; accepts no input and returns UTC range.
+    function readSearch() { return { startUtc: combineUtc(document.getElementById("checkinDate").value, document.getElementById("checkinTime").value), endUtc: combineUtc(document.getElementById("checkoutDate").value, document.getElementById("checkoutTime").value) }; }
+    // Updates search controls and results; accepts four control values and returns nothing.
+    function setSearch(startDate, startTime, endDate, endTime) {
+      document.getElementById("checkinDate").value = startDate; document.getElementById("checkinTime").value = startTime;
+      document.getElementById("checkoutDate").value = endDate; document.getElementById("checkoutTime").value = endTime;
+      document.getElementById("searchFeedback").textContent = ""; renderResults();
+    }
+    // Renders specific errors or all conflicts; accepts target/result and returns nothing.
+    function renderAttempt(target, result) {
+      target.className = "feedback";
+      target.innerHTML = result.errors.length ? result.errors.map(e => `<div>${escapeHtml(e)}</div>`).join("") : `<strong>409 Conflict — suite no longer available</strong><ul>${result.conflicts.map(s => `<li class="mono">${escapeHtml(s.startUtc)} → ${escapeHtml(s.endUtc)}</li>`).join("")}</ul>`;
+    }
+    // Finds earliest valid window at/after requested start; accepts resource/start/duration and returns ISO range or null.
+    function findNextOpen(resource, startMs, durationMs) {
+      const aligned = Math.max(NOW_MS, Math.ceil(startMs / 900000) * 900000);
+      for (let start = aligned; start + durationMs <= HORIZON_MS; start += 900000) {
+        if (durationMs >= 900000 && durationMs <= MAX_DURATION_MS && !findConflicts(resource, start, start + durationMs).length) return { startMs: start, endMs: start + durationMs };
+      }
+      return null;
+    }
+    // Produces a compact day occupancy strip; accepts resource/search range and returns HTML.
+    function availabilityStrip(resource, start, end) {
+      const parts = [];
+      for (let i = 0; i < 8; i++) {
+        const a = start + (end - start) * i / 8, b = start + (end - start) * (i + 1) / 8;
+        parts.push(`<span class="${findConflicts(resource, a, b).length ? "busy" : ""}"></span>`);
+      }
+      return `<div class="availability-strip" aria-label="Compact selected-window availability">${parts.join("")}</div>`;
+    }
+    // Renders live suite sections and count; accepts no input and returns nothing.
+    function renderResults() {
+      const range = readSearch(), start = Date.parse(range.startUtc), end = Date.parse(range.endUtc), valid = Number.isFinite(start) && Number.isFinite(end) && end > start;
+      const duration = end - start;
+      document.getElementById("durationSummary").textContent = valid ? `${Math.max(0, Math.ceil(duration / 86400000))} night${Math.ceil(duration / 86400000) === 1 ? "" : "s"} · ${(duration / 3600000).toFixed(duration % 3600000 ? 2 : 0)}h` : "Choose check-out after check-in";
+      const results = RESOURCES.map(resource => ({ resource, conflicts: valid ? findConflicts(resource, start, end) : [] }));
+      const available = results.filter(r => !r.conflicts.length), unavailable = results.filter(r => r.conflicts.length);
+      document.getElementById("availabilityCount").textContent = `${available.length} of 15 Suites Available`;
+      document.getElementById("availableGrid").innerHTML = available.map(({ resource }) => { const index = RESOURCES.indexOf(resource); return `<article class="suite-card"><div class="suite-art" aria-hidden="true"></div><div class="suite-body"><h3>The ${escapeHtml(resource)} ${escapeHtml(SUITE_LABELS[index])}</h3><p class="industry">Boutique suite · private entire-space rental</p><span class="badge">room: ${escapeHtml(resource)}</span>${valid ? availabilityStrip(resource, start, end) : ""}<button type="button" class="primary reserve" data-reserve="${escapeHtml(resource)}">Reserve Suite</button></div></article>`; }).join("") || `<p class="empty">No suites are open for this range.</p>`;
+      document.getElementById("unavailableGrid").innerHTML = unavailable.map(({ resource, conflicts }) => `<article class="unavailable-card"><h3>The ${escapeHtml(resource)} Suite</h3><span class="badge">room: ${escapeHtml(resource)}</span><ul class="conflict-list">${conflicts.map(s => `<li>${escapeHtml(s.startUtc)} → ${escapeHtml(s.endUtc)}</li>`).join("")}</ul><button type="button" class="soft-button" data-next-open="${escapeHtml(resource)}">Jump to Next Open Window</button></article>`).join("") || `<p class="empty">Every suite is available for these dates.</p>`;
+    }
+    // Opens editable native reservation review; accepts resource and returns nothing.
+    function openReservation(resource) {
+      const range = readSearch(); reserveResource = resource;
+      document.getElementById("reserveDialogTitle").textContent = `Reserve The ${resource} Suite`;
+      document.getElementById("reserveSummary").innerHTML = `<strong>${escapeHtml(resource)}</strong> · Guest: ${escapeHtml(activeUser)}<br><span class="badge">room: ${escapeHtml(resource)}</span>`;
+      document.getElementById("reserveStartDate").value = range.startUtc.slice(0, 10); document.getElementById("reserveStartTime").value = range.startUtc.slice(11, 16);
+      document.getElementById("reserveEndDate").value = range.endUtc.slice(0, 10); document.getElementById("reserveEndTime").value = range.endUtc.slice(11, 16);
+      document.getElementById("reserveFeedback").textContent = ""; document.getElementById("reserveDialog").showModal();
+    }
+    // Selects slots by lifecycle and optional user focus; accepts parent/filter and returns slots.
+    function visibleSlots(parent) {
+      return parent.slots.filter(slot => { const state = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled); return !slot.cancelled && (currentFilter === "active" ? ["Upcoming", "InProgress"].includes(state) : state === "Past"); });
+    }
+    // Renders stay cards with eligible night/full actions; accepts no input and returns nothing.
+    function renderStays() {
+      document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("active", b.dataset.filter === currentFilter));
+      document.getElementById("mineNote").textContent = mineOnly ? `Showing stays for ${activeUser}` : "Showing all guests · switch Active User to focus on your stays";
+      const cards = bookings.filter(p => !mineOnly || p.booker === activeUser).map(parent => ({ parent, slots: visibleSlots(parent) })).filter(item => item.slots.length).sort((a, b) => Number(b.parent.resource === "Black Panther") - Number(a.parent.resource === "Black Panther"));
+      document.getElementById("stayList").innerHTML = cards.length ? cards.map(({ parent, slots }) => {
+        const state = parentState(parent), multi = parent.slots.filter(s => !s.cancelled).length > 1;
+        return `<article class="stay-card"><div class="stay-head"><div><h2>The ${escapeHtml(parent.resource)} Stay</h2><span class="badge">room: ${escapeHtml(parent.resource)}</span></div><div><strong>${state}</strong><p>Guest: ${escapeHtml(parent.booker)}</p></div></div><p class="stay-range">${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}</p><details open><summary>${slots.length} visible UTC day/night slot${slots.length === 1 ? "" : "s"} · expand stay details</summary><ul class="night-list">${slots.map(slot => { const slotState = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled); return `<li class="night"><span class="night-window">${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}<br>${slotState}</span>${slotState === "Upcoming" ? `<button type="button" class="danger" data-cancel-slot="${slot.id}" data-parent="${parent.id}">${multi ? "Drop This Night" : "Cancel Booking"}</button>` : ""}</li>`; }).join("")}</ul></details>${state === "Upcoming" && multi ? `<button type="button" class="danger" data-cancel-parent="${parent.id}">Cancel Entire Stay</button>` : ""}${currentFilter === "active" && state === "InProgress" && multi ? `<p class="lock">Cancel Entire Stay is locked — this stay has already started. Only future Upcoming nights can be dropped.</p>` : ""}</article>`;
+      }).join("") : `<p class="empty">No stays match this view.</p>`;
+    }
+    // Opens scoped cancellation review; accepts parent/optional night IDs and returns nothing.
+    function openCancellation(parentId, slotId) {
+      const parent = bookings.find(p => p.id === parentId); if (!parent) return;
+      const slot = parent.slots.find(s => s.id === slotId), state = parentState(parent), multi = parent.slots.filter(s => !s.cancelled).length > 1;
+      cancelContext = { parentId, slotId };
+      document.getElementById("cancelDialogBody").innerHTML = `<p><strong>The ${escapeHtml(parent.resource)} Stay</strong></p><p class="mono">${slot ? `${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}` : `${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}`}</p><p>${multi ? "Drop only the selected UTC night or cancel the entire stay." : "Cancel this single-day booking."}</p>${state === "InProgress" ? `<p class="lock">This stay has already started, so full cancellation is locked.</p>` : ""}`;
+      const actions = [`<button type="button" class="soft-button" data-dialog-close>Keep Stay</button>`];
+      if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") actions.push(`<button type="button" class="danger" data-confirm-day>${multi ? "Drop This Night" : "Cancel Booking"}</button>`);
+      if (state === "Upcoming" && multi) actions.push(`<button type="button" class="danger" data-confirm-full>Cancel Entire Stay</button>`);
+      document.getElementById("cancelDialogActions").innerHTML = actions.join(""); document.getElementById("cancelDialog").showModal();
+    }
+    // Applies soft cancellation and active-parent rollup; accepts scope and returns nothing.
+    function confirmCancellation(scope) {
+      if (!cancelContext) return; const parent = bookings.find(p => p.id === cancelContext.parentId); if (!parent) return;
+      if (scope === "day") { const slot = parent.slots.find(s => s.id === cancelContext.slotId); if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") slot.cancelled = true; }
+      else if (parentState(parent) === "Upcoming") { parent.cancelled = true; parent.slots.forEach(slot => { if (["Upcoming", "InProgress"].includes(lifecycle(slot.startUtc, slot.endUtc, slot.cancelled))) slot.cancelled = true; }); }
+      if (!parent.slots.some(s => !s.cancelled && ["Upcoming", "InProgress"].includes(lifecycle(s.startUtc, s.endUtc, false)))) parent.cancelled = true;
+      document.getElementById("cancelDialog").close(); cancelContext = null; renderStays(); renderResults();
+    }
+    // Changes the visible primary view; accepts a view key and returns nothing.
+    function switchView(view) {
+      document.getElementById("findView").hidden = view !== "find"; document.getElementById("staysView").hidden = view !== "stays";
+      document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+      if (view === "stays") renderStays();
+    }
+    // Installs outside-pointer fallback only where closedBy is unsupported; accepts dialogs and returns nothing.
+    function installDialogFallback() {
+      if ("closedBy" in HTMLDialogElement.prototype) return;
+      document.querySelectorAll("dialog").forEach(dialog => {
+        let downOutside = false;
+        const outside = event => { const r = dialog.getBoundingClientRect(); return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom; };
+        dialog.addEventListener("pointerdown", event => { downOutside = outside(event); });
+        dialog.addEventListener("pointerup", event => { if (downOutside && outside(event)) dialog.close(); downOutside = false; });
+      });
+    }
+    // Initializes mock state and event-driven behavior; accepts no input and returns nothing.
+    function initialize() {
+      bookings = SEEDS.map(seed => makeParent(...seed));
+      const users = document.getElementById("activeUser"); users.innerHTML = USERS.map(user => `<option value="${user}">${user}</option>`).join("");
+      users.addEventListener("change", () => { activeUser = users.value; mineOnly = true; renderStays(); });
+      document.querySelector("nav").addEventListener("click", event => { const b = event.target.closest("[data-view]"); if (b) switchView(b.dataset.view); });
+      document.getElementById("searchForm").addEventListener("input", () => { document.getElementById("searchFeedback").textContent = ""; renderResults(); });
+      document.querySelector(".presets").addEventListener("click", event => {
+        const preset = event.target.closest("[data-preset]")?.dataset.preset;
+        if (preset === "tonight") setSearch("2026-12-17", "15:00", "2026-12-18", "11:00");
+        if (preset === "weekend") setSearch("2026-12-18", "15:00", "2026-12-20", "11:00");
+        if (preset === "dayuse") setSearch("2026-12-17", "16:00", "2026-12-17", "20:00");
+        if (preset === "custom") { document.getElementById("checkinTime").focus(); document.getElementById("searchFeedback").className = "feedback success"; document.getElementById("searchFeedback").textContent = "Custom 15m UTC: edit any date or time; availability recalculates immediately."; }
+      });
+      document.getElementById("availableGrid").addEventListener("click", event => { const b = event.target.closest("[data-reserve]"); if (b) openReservation(b.dataset.reserve); });
+      document.getElementById("unavailableGrid").addEventListener("click", event => {
+        const b = event.target.closest("[data-next-open]"); if (!b) return; const range = readSearch(), duration = Date.parse(range.endUtc) - Date.parse(range.startUtc), next = findNextOpen(b.dataset.nextOpen, Date.parse(range.startUtc), duration), feedback = document.getElementById("searchFeedback");
+        if (!next || duration < 900000 || duration > MAX_DURATION_MS) { feedback.className = "feedback"; feedback.textContent = "No conflict-free window with this duration exists at or after the requested start within the 90-day horizon."; return; }
+        setSearch(formatUtc(next.startMs).slice(0, 10), formatUtc(next.startMs).slice(11, 16), formatUtc(next.endMs).slice(0, 10), formatUtc(next.endMs).slice(11, 16)); feedback.className = "feedback success"; feedback.textContent = `Moved to the next open UTC window for ${b.dataset.nextOpen}.`;
+      });
+      document.getElementById("reserveForm").addEventListener("submit", event => {
+        event.preventDefault(); const startUtc = combineUtc(document.getElementById("reserveStartDate").value, document.getElementById("reserveStartTime").value), endUtc = combineUtc(document.getElementById("reserveEndDate").value, document.getElementById("reserveEndTime").value), result = createBooking(reserveResource, startUtc, endUtc), feedback = document.getElementById("reserveFeedback");
+        if (result.errors.length || result.conflicts.length) { renderAttempt(feedback, result); return; }
+        document.getElementById("reserveDialog").close(); setSearch(startUtc.slice(0, 10), startUtc.slice(11, 16), endUtc.slice(0, 10), endUtc.slice(11, 16)); const note = document.getElementById("searchFeedback"); note.className = "feedback success"; note.textContent = `Reservation confirmed for ${activeUser}. ${result.parent.slots.length} UTC daily slot(s) created.`; renderResults(); renderStays();
+      });
+      document.querySelector("[data-close-reserve]").addEventListener("click", () => document.getElementById("reserveDialog").close());
+      document.querySelector(".stay-tools").addEventListener("click", event => { const b = event.target.closest("[data-filter]"); if (b) { currentFilter = b.dataset.filter; renderStays(); } });
+      document.getElementById("stayList").addEventListener("click", event => { const slot = event.target.closest("[data-cancel-slot]"), full = event.target.closest("[data-cancel-parent]"); if (slot) openCancellation(slot.dataset.parent, slot.dataset.cancelSlot); if (full) openCancellation(full.dataset.cancelParent, null); });
+      document.getElementById("cancelDialogActions").addEventListener("click", event => { if (event.target.closest("[data-dialog-close]")) document.getElementById("cancelDialog").close(); if (event.target.closest("[data-confirm-day]")) confirmCancellation("day"); if (event.target.closest("[data-confirm-full]")) confirmCancellation("full"); });
+      installDialogFallback(); renderResults(); renderStays();
+    }
+    initialize();
+  </script>
+</body>
+</html>

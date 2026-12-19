@@ -1,0 +1,447 @@
+<!doctype html>
+<!--
+  Riva Fleet prototype: an offline, in-memory exclusive-asset dispatch console.
+  It demonstrates UTC charter creation, daily slot telemetry, conflict handling,
+  user switching, lifecycle filtering, and two-tier soft cancellation.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Riva Fleet — Exclusive Asset Dispatch</title>
+  <style>
+    :root {
+      --navy: #102a43; --navy-2: #173f5f; --teal: #087f8c; --teal-dark: #05636d;
+      --ink: #172b3a; --muted: #52677a; --line: #cbd8e2; --paper: #f3f6f8;
+      --white: #fff; --green: #147d64; --green-soft: #e7f6f0; --amber: #92510a;
+      --amber-soft: #fff5df; --red: #a42b35; --red-soft: #fff0f1; --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.45; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .58; }
+    :focus-visible { outline: 3px solid #f3a712; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .topbar { background: var(--navy); color: white; padding: 1rem clamp(1rem, 3vw, 2.5rem); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+    .brand { display: flex; gap: .8rem; align-items: center; min-width: 0; }
+    .brand-mark { width: 42px; height: 42px; border: 1px solid #64d8de; border-radius: 50%; display: grid; place-items: center; color: #8cf3ef; font-size: 1.35rem; }
+    h1 { font-size: 1.25rem; margin: 0; letter-spacing: .02em; }
+    .eyebrow { text-transform: uppercase; letter-spacing: .13em; font-size: .68rem; color: #a8c4d5; margin: 0 0 .2rem; }
+    .header-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; }
+    .clock { border: 1px solid #48718e; background: #173b57; color: #e7fbff; border-radius: 999px; padding: .45rem .8rem; font: .78rem var(--mono); white-space: nowrap; }
+    .field { display: grid; gap: .28rem; min-width: 0; }
+    .field label, .field-label { font-size: .76rem; font-weight: 700; color: var(--muted); }
+    .topbar .field label { color: #d7e7ef; }
+    input, select { min-height: 42px; border: 1px solid #8197a8; border-radius: 7px; background: white; color: var(--ink); padding: .48rem .6rem; max-width: 100%; }
+    .main { width: min(1500px, 100%); margin: auto; padding: 1.2rem clamp(.8rem, 2.5vw, 2rem) 3rem; }
+    .tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+    .tab, .filter { border: 1px solid #8da2b2; background: white; color: var(--navy); border-radius: 7px; padding: .55rem .85rem; font-weight: 700; }
+    .tab[aria-selected="true"], .filter.active { background: var(--navy); border-color: var(--navy); color: white; }
+    .callout { border-left: 4px solid var(--teal); background: #e8f4f5; color: #234b56; padding: .75rem 1rem; border-radius: 0 8px 8px 0; margin-bottom: 1rem; font-size: .9rem; }
+    .panel { background: var(--white); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; min-width: 0; }
+    .range-panel { margin-bottom: 1rem; }
+    .range-grid { display: grid; grid-template-columns: repeat(4, minmax(130px, 1fr)); gap: .75rem; align-items: end; }
+    .presets { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .8rem; }
+    .preset, .secondary { border: 1px solid #7b95a8; background: #f8fafc; color: var(--navy); border-radius: 7px; padding: .5rem .7rem; font-weight: 650; }
+    .preset:hover, .secondary:hover { background: #e8f1f5; }
+    .duration { margin: .75rem 0 0; color: var(--navy-2); font: .86rem var(--mono); }
+    .console-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(290px, .8fr); gap: 1rem; align-items: start; }
+    .section-title { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .7rem; }
+    h2, h3 { color: var(--navy); margin: 0; }
+    h2 { font-size: 1.05rem; } h3 { font-size: .96rem; }
+    .fleet-group { margin: .85rem 0 .4rem; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; font-weight: 800; }
+    .fleet-list { display: grid; gap: .45rem; }
+    .unit { width: 100%; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(100px, .7fr) auto; gap: .7rem; align-items: center; text-align: left; border: 1px solid var(--line); background: #fbfdfe; color: var(--ink); border-radius: 8px; padding: .6rem .7rem; }
+    .unit:hover { border-color: var(--teal); }
+    .unit.selected { border: 2px solid var(--teal); background: #eef9f9; padding: calc(.6rem - 1px) calc(.7rem - 1px); }
+    .unit-name { font-weight: 800; color: var(--navy); display: block; }
+    .badge { display: inline-block; width: fit-content; border-radius: 999px; background: #e7edf1; color: #425a6c; padding: .12rem .42rem; font: .68rem var(--mono); margin-top: .2rem; }
+    .status { border-radius: 999px; padding: .22rem .5rem; font-size: .7rem; font-weight: 800; white-space: nowrap; }
+    .available { background: var(--green-soft); color: #08634d; }
+    .progress { background: var(--amber-soft); color: #824306; }
+    .conflict { background: var(--red-soft); color: var(--red); }
+    .mini-bar { height: 9px; border-radius: 999px; background: #e2e9ee; position: relative; overflow: hidden; min-width: 80px; }
+    .mini-use { position: absolute; top: 0; bottom: 0; background: var(--teal); }
+    .inspector { position: sticky; top: 1rem; }
+    .inspector-head { border-bottom: 1px solid var(--line); padding-bottom: .7rem; margin-bottom: .7rem; }
+    .mono { font-family: var(--mono); font-size: .82rem; overflow-wrap: anywhere; }
+    .schedule { display: flex; min-height: 54px; border-radius: 8px; overflow: hidden; background: #e4edf1; margin: .7rem 0; }
+    .schedule-day { flex: 1; min-width: 45px; border-right: 1px solid white; padding: .4rem .25rem; text-align: center; font: .65rem var(--mono); color: var(--muted); }
+    .schedule-day.busy { background: #cae6e7; color: #164e55; }
+    .booking-note { border-top: 1px solid #e2e9ee; padding: .5rem 0; font-size: .8rem; }
+    .primary { border: 1px solid var(--teal-dark); background: var(--teal); color: white; border-radius: 7px; padding: .65rem .9rem; font-weight: 800; }
+    .primary:hover { background: var(--teal-dark); }
+    .confirm { width: 100%; margin-top: .8rem; }
+    .feedback { border-radius: 8px; padding: .7rem .85rem; margin: .7rem 0; font-size: .86rem; overflow-wrap: anywhere; }
+    .feedback:empty { display: none; }
+    .error { background: var(--red-soft); color: #86212b; border: 1px solid #e7a8ae; }
+    .success { background: var(--green-soft); color: #075e49; border: 1px solid #8bcbb8; }
+    .history-tools { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1rem; }
+    .history-list { display: grid; gap: .75rem; }
+    .dispatch-card { background: white; border: 1px solid var(--line); border-left: 4px solid var(--teal); border-radius: 10px; padding: .9rem; min-width: 0; }
+    .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+    .slot-list { display: grid; gap: .45rem; margin: .7rem 0 0; padding: 0; list-style: none; }
+    .slot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; background: #f5f8fa; border-radius: 7px; padding: .55rem; }
+    .danger { border: 1px solid #b94b54; background: white; color: #912832; border-radius: 6px; padding: .38rem .55rem; font-weight: 700; }
+    .lock { color: var(--amber); background: var(--amber-soft); padding: .5rem; border-radius: 6px; font-size: .8rem; }
+    dialog { width: min(520px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); border: 0; border-radius: 12px; padding: 0; color: var(--ink); overscroll-behavior: contain; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop { background: rgb(5 24 39 / 62%); overscroll-behavior: contain; }
+    .dialog-body { padding: 1.2rem; }
+    .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .55rem; border-top: 1px solid var(--line); padding: .9rem 1.2rem; }
+    .empty { color: var(--muted); padding: 1rem; text-align: center; }
+    @media (max-width: 850px) {
+      .console-grid { grid-template-columns: 1fr; }
+      .inspector { position: static; }
+      .range-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .unit { grid-template-columns: minmax(0, 1fr) auto; }
+      .unit .mini-bar { grid-column: 1 / -1; grid-row: 2; }
+    }
+    @media (max-width: 480px) {
+      .range-grid { grid-template-columns: 1fr; }
+      .topbar { align-items: flex-start; }
+      .header-tools { width: 100%; }
+      .clock { white-space: normal; }
+      .main { padding-inline: .65rem; }
+      .panel { padding: .75rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">✈</span><div><p class="eyebrow">Operations / exclusive rental</p><h1>Riva Fleet — Exclusive Asset Dispatch</h1></div></div>
+    <div class="header-tools">
+      <span class="clock" aria-label="Fixed simulated UTC clock">UTC · 2026-12-17 · 14:30</span>
+      <div class="field"><label for="activeUser">Active User</label><select id="activeUser"></select></div>
+    </div>
+  </header>
+  <main class="main">
+    <nav class="tabs" aria-label="Fleet views">
+      <button type="button" class="tab" id="consoleTab" data-view="console" aria-selected="true">Dispatch Console</button>
+      <button type="button" class="tab" id="historyTab" data-view="history" aria-selected="false">Active & Past Dispatches</button>
+    </nav>
+    <section id="consoleView">
+      <div class="callout"><strong>Exclusive asset telemetry:</strong> each charter owns its complete UTC time window, matching PostgreSQL GiST exclusive time-window locking. This differs from shared-seat commercial flights, where many passengers occupy one departure.</div>
+      <form id="dispatchForm" novalidate>
+        <div class="panel range-panel">
+          <div class="section-title"><h2 id="consoleHeading">Pickup → Return · all times UTC</h2><span class="badge">15-minute operations grid</span></div>
+          <div class="range-grid">
+            <div class="field"><label for="pickupDate">Pickup date (UTC)</label><input id="pickupDate" type="date" value="2026-12-18" required></div>
+            <div class="field"><label for="pickupTime">Pickup time (UTC)</label><input id="pickupTime" type="time" step="900" value="10:00" required></div>
+            <div class="field"><label for="returnDate">Return date (UTC)</label><input id="returnDate" type="date" value="2026-12-18" required></div>
+            <div class="field"><label for="returnTime">Return time (UTC)</label><input id="returnTime" type="time" step="900" value="12:00" required></div>
+          </div>
+          <div class="presets" aria-label="Dispatch presets">
+            <button type="button" class="preset" data-preset="express">2h Express</button>
+            <button type="button" class="preset" data-preset="day">Full Day (08:00–18:00)</button>
+            <button type="button" class="preset" data-preset="overnight">Overnight (Midnight Crossing)</button>
+            <button type="button" class="preset" data-preset="three">3-Day Charter</button>
+          </div>
+          <p class="duration" id="durationText" aria-live="polite"></p>
+        </div>
+        <div class="console-grid">
+          <section class="panel" aria-labelledby="fleetHeading">
+            <div class="section-title"><h2 id="fleetHeading">Fleet availability</h2><span class="mono">fixed clock · 14:30Z</span></div>
+            <div id="fleetList" class="fleet-list"></div>
+          </section>
+          <aside class="panel inspector" aria-labelledby="inspectorHeading">
+            <div class="inspector-head"><p class="eyebrow">Selected asset inspector</p><h2 id="inspectorHeading">Unit: Hawkeye</h2><span id="inspectorBadge" class="badge">room: Hawkeye</span></div>
+            <div id="inspectorStatus"></div>
+            <h3>Daily / multi-day schedule</h3><div id="scheduleStrip" class="schedule"></div>
+            <h3>Current &amp; upcoming bookings</h3><div id="unitBookings"></div>
+            <div id="dispatchFeedback" class="feedback" role="alert" aria-live="assertive"></div>
+            <button type="submit" class="primary confirm">Confirm Dispatch</button>
+          </aside>
+        </div>
+      </form>
+    </section>
+    <section id="historyView" aria-labelledby="historyHeading" hidden>
+      <div class="panel">
+        <div class="section-title"><h2 id="historyHeading">Active &amp; Past Dispatches</h2><span class="badge">slot-based UTC lifecycle</span></div>
+        <div class="history-tools" aria-label="Dispatch filters">
+          <button type="button" class="filter active" data-filter="active">Active</button>
+          <button type="button" class="filter" data-filter="past">Past</button>
+          <button type="button" class="filter" data-filter="mine">My Dispatches</button>
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </div>
+    </section>
+  </main>
+  <dialog id="cancelDialog" closedby="any" aria-labelledby="cancelDialogTitle">
+    <div class="dialog-body"><h2 id="cancelDialogTitle">Cancel dispatch</h2><div id="cancelDialogBody"></div></div>
+    <div class="dialog-actions" id="cancelDialogActions"></div>
+  </dialog>
+  <script>
+    "use strict";
+    const NOW_UTC = "2026-12-17T14:30:00Z";
+    const HORIZON_UTC = "2027-03-17T14:30:00Z";
+    const NOW_MS = Date.parse(NOW_UTC);
+    const HORIZON_MS = Date.parse(HORIZON_UTC);
+    const MAX_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
+    const USERS = ["Alice", "Bob", "Charlie", "David", "Emma", "Frank", "Grace", "Henry", "Isabella", "Jack", "Katherine", "Liam", "Mia", "Noah", "Olivia"];
+    const RESOURCES = ["Iron Man", "Batman", "Wonder Woman", "Spider-Man", "Captain America", "Black Widow", "Thor", "Hulk", "Black Panther", "Doctor Strange", "Scarlet Witch", "Captain Marvel", "Ant-Man", "Wasp", "Hawkeye"];
+    const SEEDS = [
+      ["Iron Man", "Alice", "2026-12-15T10:00:00Z", "2026-12-15T12:00:00Z"],
+      ["Iron Man", "Alice", "2026-12-17T16:00:00Z", "2026-12-17T17:30:00Z"],
+      ["Iron Man", "Frank", "2026-12-17T19:00:00Z", "2026-12-17T20:30:00Z"],
+      ["Batman", "Bob", "2026-12-18T01:30:00Z", "2026-12-18T02:30:00Z"],
+      ["Batman", "Charlie", "2026-12-17T18:00:00Z", "2026-12-17T20:00:00Z"],
+      ["Wonder Woman", "David", "2026-12-16T10:00:00Z", "2026-12-19T14:00:00Z"],
+      ["Spider-Man", "Grace", "2026-12-29T23:00:00Z", "2026-12-30T01:30:00Z"],
+      ["Thor", "Emma", "2026-12-17T13:00:00Z", "2026-12-17T15:30:00Z"],
+      ["Black Panther", "Alice", "2026-12-20T15:00:00Z", "2026-12-22T11:00:00Z"]
+    ];
+    let sequence = 0;
+    let activeUser = "Alice";
+    let selectedResource = "Hawkeye";
+    let currentFilter = "active";
+    let bookings = [];
+    let cancelContext = null;
+
+    // Escapes text interpolated into HTML; accepts any value and returns safe text.
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+    }
+    // Combines date/time controls as UTC; accepts two strings and returns an ISO string.
+    function combineUtc(date, time) {
+      const normalized = /^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time;
+      return `${date}T${normalized}Z`;
+    }
+    // Formats an instant explicitly as UTC; accepts milliseconds and returns display text.
+    function formatUtc(ms) { return new Date(ms).toISOString().replace(".000Z", "Z"); }
+    // Splits a range at UTC midnights; accepts parent data and returns contiguous slots.
+    function splitDailySlots(parentId, startMs, endMs) {
+      const slots = [];
+      let cursor = startMs;
+      while (cursor < endMs) {
+        const date = new Date(cursor);
+        const midnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+        const slotEnd = Math.min(endMs, midnight);
+        slots.push({ id: `${parentId}-slot-${slots.length + 1}`, startUtc: formatUtc(cursor), endUtc: formatUtc(slotEnd), cancelled: false });
+        cursor = slotEnd;
+      }
+      return slots;
+    }
+    // Creates an in-memory parent without occupancy checks; accepts seed tuple and returns a parent.
+    function makeParent(resource, booker, startUtc, endUtc) {
+      const id = `dispatch-${++sequence}`;
+      return { id, resource, booker, startUtc, endUtc, cancelled: false, slots: splitDailySlots(id, Date.parse(startUtc), Date.parse(endUtc)) };
+    }
+    // Derives lifecycle from fixed UTC now; accepts start/end/cancel flag and returns a state.
+    function lifecycle(startUtc, endUtc, cancelled) {
+      if (cancelled) return "Cancelled";
+      const start = Date.parse(startUtc), end = Date.parse(endUtc);
+      if (start > NOW_MS) return "Upcoming";
+      if (end <= NOW_MS) return "Past";
+      return "InProgress";
+    }
+    // Derives parent state and cancellation rollup; accepts a parent and returns its state.
+    function parentState(parent) {
+      const rolledUp = parent.cancelled || !parent.slots.some(slot => !slot.cancelled);
+      return lifecycle(parent.startUtc, parent.endUtc, rolledUp);
+    }
+    // Finds half-open overlaps without identities; accepts resource/range and returns sorted slots.
+    function findConflicts(resource, startMs, endMs) {
+      const found = [];
+      for (const parent of bookings) {
+        if (parent.resource !== resource || parent.cancelled) continue;
+        for (const slot of parent.slots) {
+          const start = Date.parse(slot.startUtc), end = Date.parse(slot.endUtc);
+          if (!slot.cancelled && start < endMs && end > startMs) found.push({ startUtc: slot.startUtc, endUtc: slot.endUtc });
+        }
+      }
+      return found.sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
+    }
+    // Validates every shared creation rule; accepts resource/ISO bounds and returns errors/conflicts.
+    function validateRange(resource, startUtc, endUtc) {
+      const errors = [];
+      const start = Date.parse(startUtc), end = Date.parse(endUtc);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return { errors: ["Enter valid pickup and return UTC dates and times."], conflicts: [] };
+      if (start % (15 * 60 * 1000) !== 0 || end % (15 * 60 * 1000) !== 0 || new Date(start).getUTCSeconds() !== 0 || new Date(end).getUTCSeconds() !== 0) errors.push("Pickup and return must use 15-minute boundaries with zero seconds and milliseconds.");
+      if (end <= start) errors.push("Return must be after pickup; choose a positive duration of at least 15 minutes.");
+      if (end - start > MAX_DURATION_MS) errors.push("A charter cannot exceed exactly 14 days.");
+      if (start < NOW_MS) errors.push("Pickup cannot be in the past; start at or after fixed now, 2026-12-17T14:30:00Z.");
+      if (end > HORIZON_MS) errors.push("Return exceeds the 90-day horizon, 2027-03-17T14:30:00Z.");
+      const conflicts = errors.length ? [] : findConflicts(resource, start, end);
+      return { errors, conflicts, start, end };
+    }
+    // Atomically validates, splits and stores a charter; accepts range data and returns a result.
+    function createBooking(resource, startUtc, endUtc) {
+      const result = validateRange(resource, startUtc, endUtc);
+      if (result.errors.length || result.conflicts.length) return result;
+      const parent = makeParent(resource, activeUser, startUtc, endUtc);
+      bookings.push(parent);
+      return { ...result, parent };
+    }
+    // Renders validation or privacy-safe conflict feedback; accepts an element/result and returns nothing.
+    function renderAttempt(feedback, result) {
+      feedback.className = "feedback error";
+      if (result.errors.length) feedback.innerHTML = result.errors.map(error => `<div>${escapeHtml(error)}</div>`).join("");
+      else if (result.conflicts.length) feedback.innerHTML = `<strong>409 Conflict — exclusive window unavailable</strong><ul>${result.conflicts.map(slot => `<li class="mono">${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}</li>`).join("")}</ul>`;
+    }
+    // Reads dispatch controls; accepts no input and returns selected resource and UTC strings.
+    function readRange() {
+      return { resource: selectedResource, startUtc: combineUtc(document.getElementById("pickupDate").value, document.getElementById("pickupTime").value), endUtc: combineUtc(document.getElementById("returnDate").value, document.getElementById("returnTime").value) };
+    }
+    // Sets dispatch controls; accepts four values and returns nothing.
+    function setRange(startDate, startTime, endDate, endTime) {
+      document.getElementById("pickupDate").value = startDate;
+      document.getElementById("pickupTime").value = startTime;
+      document.getElementById("returnDate").value = endDate;
+      document.getElementById("returnTime").value = endTime;
+      renderConsole();
+    }
+    // Produces a compact utilization bar; accepts resource/day and returns HTML.
+    function utilizationBar(resource, day) {
+      const dayStart = Date.parse(`${day}T00:00:00Z`), dayEnd = dayStart + 86400000;
+      const blocks = bookings.filter(p => p.resource === resource).flatMap(p => p.slots).filter(s => !s.cancelled && Date.parse(s.startUtc) < dayEnd && Date.parse(s.endUtc) > dayStart);
+      return `<div class="mini-bar" aria-label="${escapeHtml(day)} UTC utilization">${blocks.map(slot => {
+        const left = Math.max(0, (Date.parse(slot.startUtc) - dayStart) / 86400000 * 100);
+        const right = Math.min(100, (Date.parse(slot.endUtc) - dayStart) / 86400000 * 100);
+        return `<span class="mini-use" style="left:${left}%;width:${Math.max(0, right - left)}%"></span>`;
+      }).join("")}</div>`;
+    }
+    // Determines unit telemetry; accepts resource/range and returns label and class.
+    function unitStatus(resource, range) {
+      const validation = validateRange(resource, range.startUtc, range.endUtc);
+      if (!validation.errors.length && validation.conflicts.length) return { label: "Conflict", className: "conflict" };
+      const active = bookings.some(p => p.resource === resource && p.slots.some(s => !s.cancelled && lifecycle(s.startUtc, s.endUtc, false) === "InProgress"));
+      return active ? { label: "In Progress", className: "progress" } : { label: "Available", className: "available" };
+    }
+    // Renders grouped fleet choices; accepts selected range and returns nothing.
+    function renderFleet(range) {
+      const rows = RESOURCES.map(resource => ({ resource, status: unitStatus(resource, range) }));
+      const groups = [{ title: "Ready for Dispatch", rows: rows.filter(row => row.status.label !== "Conflict") }, { title: "On Charter / Conflict", rows: rows.filter(row => row.status.label === "Conflict") }];
+      document.getElementById("fleetList").innerHTML = groups.map(group => `<div class="fleet-group">${group.title} · ${group.rows.length}</div>${group.rows.map(row => `<button type="button" class="unit ${row.resource === selectedResource ? "selected" : ""}" data-unit="${escapeHtml(row.resource)}" aria-pressed="${row.resource === selectedResource}"><span><span class="unit-name">Unit: ${escapeHtml(row.resource)}</span><span class="badge">room: ${escapeHtml(row.resource)}</span></span>${utilizationBar(row.resource, document.getElementById("pickupDate").value)}<span class="status ${row.status.className}">${row.status.label}</span></button>`).join("")}`).join("");
+    }
+    // Renders selected-unit schedule and upcoming occupancy; accepts range and returns nothing.
+    function renderInspector(range) {
+      document.getElementById("inspectorHeading").textContent = `Unit: ${selectedResource}`;
+      document.getElementById("inspectorBadge").textContent = `room: ${selectedResource}`;
+      const status = unitStatus(selectedResource, range);
+      document.getElementById("inspectorStatus").innerHTML = `<span class="status ${status.className}">${status.label}</span> <span class="mono">${escapeHtml(range.startUtc)} → ${escapeHtml(range.endUtc)}</span>`;
+      const start = Date.parse(range.startUtc), end = Date.parse(range.endUtc);
+      const days = [];
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        let cursor = new Date(start); cursor.setUTCHours(0, 0, 0, 0);
+        while (cursor.getTime() < end && days.length < 15) {
+          const day = cursor.toISOString().slice(0, 10), next = cursor.getTime() + 86400000;
+          const busy = findConflicts(selectedResource, Math.max(start, cursor.getTime()), Math.min(end, next)).length > 0;
+          days.push(`<div class="schedule-day ${busy ? "busy" : ""}">${day}<br>${busy ? "occupied" : "clear"}</div>`);
+          cursor = new Date(next);
+        }
+      }
+      document.getElementById("scheduleStrip").innerHTML = days.join("") || `<span class="empty">Select a positive range</span>`;
+      const notes = bookings.filter(p => p.resource === selectedResource && !p.cancelled).flatMap(p => p.slots.filter(s => !s.cancelled && Date.parse(s.endUtc) > NOW_MS).map(s => ({ parent: p, slot: s }))).sort((a, b) => Date.parse(a.slot.startUtc) - Date.parse(b.slot.startUtc));
+      document.getElementById("unitBookings").innerHTML = notes.length ? notes.map(note => `<div class="booking-note"><span class="mono">${escapeHtml(note.slot.startUtc)} → ${escapeHtml(note.slot.endUtc)}</span><br>${lifecycle(note.slot.startUtc, note.slot.endUtc, false)} · ${escapeHtml(note.parent.booker)}</div>`).join("") : `<p class="empty">No current or upcoming occupancy.</p>`;
+    }
+    // Renders duration, fleet and inspector; accepts no input and returns nothing.
+    function renderConsole() {
+      const range = readRange();
+      const start = Date.parse(range.startUtc), end = Date.parse(range.endUtc);
+      const duration = end - start, validation = validateRange(range.resource, range.startUtc, range.endUtc);
+      document.getElementById("durationText").textContent = validation.errors.length ? validation.errors[0] : `${(duration / 3600000).toFixed(duration % 3600000 ? 2 : 0)}h · ${Math.ceil(duration / 86400000)} dispatch day(s) · UTC`;
+      renderFleet(range);
+      renderInspector(range);
+    }
+    // Selects visible slots for a lifecycle filter; accepts a parent/filter and returns slots.
+    function visibleSlots(parent, filter) {
+      const effective = filter === "mine" ? "active" : filter;
+      return parent.slots.filter(slot => {
+        const state = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled);
+        return !slot.cancelled && (effective === "active" ? state === "Upcoming" || state === "InProgress" : state === "Past");
+      });
+    }
+    // Renders active/past/user-filtered dispatches; accepts no input and returns nothing.
+    function renderHistory() {
+      document.querySelectorAll("[data-filter]").forEach(button => button.classList.toggle("active", button.dataset.filter === currentFilter));
+      const cards = bookings.filter(parent => currentFilter !== "mine" || parent.booker === activeUser).map(parent => ({ parent, slots: visibleSlots(parent, currentFilter) })).filter(item => item.slots.length);
+      document.getElementById("historyList").innerHTML = cards.length ? cards.map(({ parent, slots }) => {
+        const state = parentState(parent), multi = parent.slots.filter(slot => !slot.cancelled).length > 1;
+        return `<article class="dispatch-card"><div class="card-head"><div><h3>Unit: ${escapeHtml(parent.resource)}</h3><span class="badge">room: ${escapeHtml(parent.resource)}</span></div><div><strong>${state}</strong><br><span class="mono">Dispatcher: ${escapeHtml(parent.booker)}</span></div></div><p class="mono">${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}</p><ul class="slot-list">${slots.map(slot => {
+          const slotState = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled);
+          const action = slotState === "Upcoming" ? `<button type="button" class="danger" data-cancel-slot="${slot.id}" data-parent="${parent.id}">${multi ? "Cancel Selected Day" : "Cancel Dispatch"}</button>` : "";
+          return `<li class="slot"><span class="mono">${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}<br>${slotState}</span>${action}</li>`;
+        }).join("")}</ul>${state === "Upcoming" && multi ? `<button type="button" class="danger" data-cancel-parent="${parent.id}">Cancel Entire Dispatch</button>` : ""}${state === "InProgress" && multi ? `<p class="lock">Full cancellation locked: this dispatch has already started. Future days may be cancelled individually.</p>` : ""}</article>`;
+      }).join("") : `<p class="empty">No dispatches match this view.</p>`;
+    }
+    // Opens two-tier soft-cancellation confirmation; accepts parent/optional slot IDs and returns nothing.
+    function openCancellation(parentId, slotId) {
+      const parent = bookings.find(item => item.id === parentId);
+      if (!parent) return;
+      const slot = parent.slots.find(item => item.id === slotId);
+      const state = parentState(parent), multi = parent.slots.filter(item => !item.cancelled).length > 1;
+      cancelContext = { parentId, slotId };
+      document.getElementById("cancelDialogBody").innerHTML = `<p><strong>Unit: ${escapeHtml(parent.resource)}</strong></p><p class="mono">${slot ? `${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}` : `${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}`}</p><p>${multi ? "Choose the selected UTC day or the entire dispatch." : "This is a single-day dispatch cancellation."}</p>${state === "InProgress" ? `<p class="lock">This dispatch has already started; full cancellation is locked.</p>` : ""}`;
+      const actions = [`<button type="button" class="secondary" data-dialog-close>Keep Dispatch</button>`];
+      if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") actions.push(`<button type="button" class="danger" data-confirm-day>${multi ? "Cancel Only Selected Day" : "Cancel Dispatch"}</button>`);
+      if (state === "Upcoming" && multi) actions.push(`<button type="button" class="danger" data-confirm-full>Cancel Entire Dispatch</button>`);
+      document.getElementById("cancelDialogActions").innerHTML = actions.join("");
+      document.getElementById("cancelDialog").showModal();
+    }
+    // Soft-cancels selected day or all active slots; accepts scope and returns nothing.
+    function confirmCancellation(scope) {
+      if (!cancelContext) return;
+      const parent = bookings.find(item => item.id === cancelContext.parentId);
+      if (!parent) return;
+      if (scope === "day") {
+        const slot = parent.slots.find(item => item.id === cancelContext.slotId);
+        if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") slot.cancelled = true;
+      } else if (parentState(parent) === "Upcoming") {
+        parent.cancelled = true;
+        parent.slots.forEach(slot => { if (["Upcoming", "InProgress"].includes(lifecycle(slot.startUtc, slot.endUtc, slot.cancelled))) slot.cancelled = true; });
+      }
+      if (!parent.slots.some(slot => !slot.cancelled && ["Upcoming", "InProgress"].includes(lifecycle(slot.startUtc, slot.endUtc, false)))) parent.cancelled = true;
+      document.getElementById("cancelDialog").close();
+      cancelContext = null;
+      renderHistory(); renderConsole();
+    }
+    // Switches primary views; accepts view name and returns nothing.
+    function switchView(view) {
+      document.getElementById("consoleView").hidden = view !== "console";
+      document.getElementById("historyView").hidden = view !== "history";
+      document.querySelectorAll("[data-view]").forEach(button => button.setAttribute("aria-selected", String(button.dataset.view === view)));
+      if (view === "history") renderHistory();
+    }
+    // Adds light-dismiss fallback for dialogs without closedBy; accepts no input and returns nothing.
+    function installDialogFallback() {
+      if ("closedBy" in HTMLDialogElement.prototype) return;
+      const dialog = document.getElementById("cancelDialog");
+      let downOutside = false;
+      const outside = event => { const r = dialog.getBoundingClientRect(); return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom; };
+      dialog.addEventListener("pointerdown", event => { downOutside = outside(event); });
+      dialog.addEventListener("pointerup", event => { if (downOutside && outside(event)) dialog.close(); downOutside = false; });
+    }
+    // Initializes fixed mock state and all event delegation; accepts no input and returns nothing.
+    function initialize() {
+      bookings = SEEDS.map(seed => makeParent(...seed));
+      const userSelect = document.getElementById("activeUser");
+      userSelect.innerHTML = USERS.map(user => `<option value="${user}">${user}</option>`).join("");
+      userSelect.addEventListener("change", () => { activeUser = userSelect.value; renderHistory(); });
+      document.querySelector(".tabs").addEventListener("click", event => { const button = event.target.closest("[data-view]"); if (button) switchView(button.dataset.view); });
+      document.querySelector(".presets").addEventListener("click", event => {
+        const preset = event.target.closest("[data-preset]")?.dataset.preset;
+        if (preset === "express") setRange("2026-12-18", "10:00", "2026-12-18", "12:00");
+        if (preset === "day") setRange("2026-12-18", "08:00", "2026-12-18", "18:00");
+        if (preset === "overnight") setRange("2026-12-18", "23:00", "2026-12-19", "01:30");
+        if (preset === "three") setRange("2026-12-20", "15:00", "2026-12-23", "15:00");
+      });
+      document.getElementById("dispatchForm").addEventListener("input", () => { document.getElementById("dispatchFeedback").textContent = ""; renderConsole(); });
+      document.getElementById("fleetList").addEventListener("click", event => { const unit = event.target.closest("[data-unit]"); if (unit) { selectedResource = unit.dataset.unit; document.getElementById("dispatchFeedback").textContent = ""; renderConsole(); } });
+      document.getElementById("dispatchForm").addEventListener("submit", event => {
+        event.preventDefault();
+        const range = readRange(), result = createBooking(range.resource, range.startUtc, range.endUtc), feedback = document.getElementById("dispatchFeedback");
+        if (result.errors.length || result.conflicts.length) { renderAttempt(feedback, result); return; }
+        feedback.className = "feedback success"; feedback.textContent = `Dispatch confirmed for ${activeUser}: ${range.startUtc} → ${range.endUtc}. ${result.parent.slots.length} daily slot(s) created.`;
+        renderConsole(); renderHistory();
+      });
+      document.querySelector(".history-tools").addEventListener("click", event => { const button = event.target.closest("[data-filter]"); if (button) { currentFilter = button.dataset.filter; renderHistory(); } });
+      document.getElementById("historyList").addEventListener("click", event => { const slot = event.target.closest("[data-cancel-slot]"), full = event.target.closest("[data-cancel-parent]"); if (slot) openCancellation(slot.dataset.parent, slot.dataset.cancelSlot); if (full) openCancellation(full.dataset.cancelParent, null); });
+      document.getElementById("cancelDialogActions").addEventListener("click", event => { if (event.target.closest("[data-dialog-close]")) document.getElementById("cancelDialog").close(); if (event.target.closest("[data-confirm-day]")) confirmCancellation("day"); if (event.target.closest("[data-confirm-full]")) confirmCancellation("full"); });
+      installDialogFallback(); renderConsole(); renderHistory();
+    }
+    initialize();
+  </script>
+</body>
+</html>

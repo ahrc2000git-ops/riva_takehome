@@ -1,0 +1,253 @@
+<!doctype html>
+<!--
+  Riva Dining prototype: an offline quick-slot table and booth picker. Candidate
+  pills share UTC validation, daily splitting, private conflict feedback, user
+  filtering, and native two-tier cancellation with the other Riva flavors.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Riva Dining — Table &amp; Booth Booking</title>
+  <style>
+    :root { --white: #fff; --paper: #f7f6f3; --ink: #292a28; --muted: #62645f; --line: #d9d9d3; --burgundy: #842f49; --burgundy-dark: #632137; --emerald: #147356; --emerald-dark: #0d533e; --soft-green: #e8f5ef; --soft-red: #fbeef0; --amber: #85520e; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.45; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+    :focus-visible { outline: 3px solid #bc5a24; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .topbar { background: #252725; color: white; padding: 1rem clamp(1rem, 4vw, 3rem); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+    .brand { display: flex; align-items: center; gap: .75rem; }
+    .plate { width: 42px; height: 42px; border: 2px solid #e2b6c2; border-radius: 50%; box-shadow: inset 0 0 0 6px #252725, inset 0 0 0 7px #e2b6c2; }
+    h1 { font-size: 1.25rem; margin: 0; font-weight: 650; }
+    .eyebrow { margin: 0 0 .15rem; text-transform: uppercase; letter-spacing: .15em; color: #d8abb9; font-size: .65rem; font-weight: 800; }
+    .header-tools { display: flex; align-items: end; flex-wrap: wrap; gap: .7rem; }
+    .clock { border: 1px solid #6e726d; border-radius: 999px; padding: .45rem .7rem; color: #f1eee8; font-size: .76rem; white-space: nowrap; }
+    .field { display: grid; gap: .25rem; min-width: 0; }
+    .field label { color: var(--muted); font-size: .74rem; font-weight: 750; }
+    .topbar .field label { color: #ddd9d2; }
+    input, select { min-height: 42px; max-width: 100%; border: 1px solid #8d8e87; border-radius: 7px; background: white; color: var(--ink); padding: .45rem .6rem; }
+    main { width: min(1400px, 100%); margin: auto; padding: 1.2rem clamp(.75rem, 3vw, 2.3rem) 3rem; }
+    nav { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1rem; }
+    .tab, .filter { border: 1px solid #888b84; border-radius: 999px; background: white; color: var(--ink); padding: .48rem .8rem; font-weight: 700; }
+    .tab[aria-selected="true"], .filter.active { background: var(--ink); color: white; border-color: var(--ink); }
+    .finder { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 1rem; }
+    .finder-top { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .8rem; }
+    h2, h3 { margin: 0; } h2 { font-size: 1.08rem; } h3 { font-size: .98rem; }
+    .subtle { color: var(--muted); font-size: .83rem; margin: .25rem 0 0; }
+    .search-controls { display: grid; grid-template-columns: minmax(145px, .8fr) minmax(130px, .7fr) minmax(240px, 1.4fr) minmax(170px, 1fr); gap: .8rem; align-items: end; margin-top: .9rem; }
+    .duration-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .duration-chip { border: 1px solid #8e8f89; background: white; color: var(--ink); border-radius: 7px; padding: .52rem .7rem; font-weight: 750; }
+    .duration-chip.active { background: var(--burgundy); border-color: var(--burgundy); color: white; }
+    .search-summary { margin: .8rem 0 0; color: var(--muted); font-size: .82rem; }
+    .table-list { display: grid; gap: .65rem; margin-top: 1rem; }
+    .table-row { background: white; border: 1px solid var(--line); border-radius: 11px; padding: .8rem; display: grid; grid-template-columns: minmax(180px, .75fr) minmax(0, 2fr); align-items: center; gap: .8rem; min-width: 0; }
+    .table-name { color: var(--burgundy-dark); margin-bottom: .25rem; }
+    .badge { display: inline-block; width: fit-content; background: #efefeb; color: #555751; border-radius: 999px; padding: .12rem .42rem; font: .68rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .candidates { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; min-width: 0; }
+    .candidate { min-width: 62px; border: 1px solid var(--emerald-dark); border-radius: 999px; background: var(--emerald); color: white; padding: .45rem .55rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .candidate:hover { background: var(--emerald-dark); }
+    .candidate:disabled { border-color: #bbbcb6; background: #e6e6e1; color: #71736d; text-decoration: line-through; opacity: 1; }
+    .next-free { border: 1px solid var(--burgundy); background: white; color: var(--burgundy-dark); border-radius: 999px; padding: .43rem .65rem; font-weight: 750; }
+    .reason { width: 100%; color: var(--muted); font-size: .7rem; margin: .15rem 0 0; }
+    .feedback { border-radius: 8px; padding: .7rem .85rem; margin-top: .7rem; background: var(--soft-red); color: #79283b; border: 1px solid #dca4b1; font-size: .86rem; overflow-wrap: anywhere; }
+    .feedback:empty { display: none; }
+    .feedback.success { background: var(--soft-green); border-color: #8ab9a6; color: var(--emerald-dark); }
+    .history-panel { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 1rem; }
+    .history-tools { display: flex; flex-wrap: wrap; gap: .45rem; margin: .8rem 0 1rem; }
+    .booking-list { display: grid; gap: .8rem; }
+    .booking-card { border: 1px solid var(--line); border-left: 4px solid var(--burgundy); border-radius: 9px; padding: .9rem; min-width: 0; }
+    .card-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .55rem; }
+    .mono { font: .79rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .slot-list { list-style: none; padding: 0; display: grid; gap: .45rem; }
+    .slot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .55rem; border-radius: 7px; background: var(--paper); }
+    .danger { border: 1px solid var(--burgundy); background: white; color: var(--burgundy-dark); border-radius: 6px; padding: .38rem .55rem; font-weight: 750; }
+    .lock { color: var(--amber); background: #fff5df; border-radius: 6px; padding: .55rem; font-size: .8rem; }
+    .empty { color: var(--muted); padding: 1rem; text-align: center; }
+    dialog { width: min(590px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 0; border-radius: 13px; color: var(--ink); background: white; overscroll-behavior: contain; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop { background: rgb(25 26 24 / 62%); overscroll-behavior: contain; }
+    .dialog-head { padding: 1.1rem 1.2rem .5rem; }
+    .dialog-head h2 { color: var(--burgundy-dark); }
+    .dialog-body { padding: .5rem 1.2rem 1rem; }
+    .dialog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+    .dialog-actions { border-top: 1px solid var(--line); padding: .9rem 1.2rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+    .secondary { border: 1px solid #858780; background: white; color: var(--ink); border-radius: 7px; padding: .52rem .7rem; font-weight: 700; }
+    .primary { border: 1px solid var(--burgundy-dark); background: var(--burgundy); color: white; border-radius: 7px; padding: .55rem .8rem; font-weight: 800; }
+    .primary:hover { background: var(--burgundy-dark); }
+    @media (max-width: 900px) { .search-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); } .table-row { grid-template-columns: 1fr; } }
+    @media (max-width: 480px) { .search-controls, .dialog-grid { grid-template-columns: 1fr; } .clock { white-space: normal; } main { padding-inline: .6rem; } .candidate { min-width: 58px; } }
+  </style>
+</head>
+<body>
+  <header class="topbar"><div class="brand"><span class="plate" aria-hidden="true"></span><div><p class="eyebrow">A table, right on time</p><h1>Riva Dining — Table &amp; Booth Booking</h1></div></div><div class="header-tools"><span class="clock" aria-label="Fixed simulated UTC clock">UTC · 2026-12-17 · 14:30</span><div class="field"><label for="activeUser">Active User</label><select id="activeUser"></select></div></div></header>
+  <main>
+    <nav aria-label="Dining views"><button type="button" class="tab" data-view="find" aria-selected="true">Find a Table</button><button type="button" class="tab" data-view="bookings" aria-selected="false">Bookings</button></nav>
+    <section id="findView" aria-labelledby="findHeading">
+      <form id="finderForm" class="finder" novalidate>
+        <div class="finder-top"><div><h2 id="findHeading">Find a Table</h2><p class="subtle">Bright pills are open for the full party duration. All times UTC.</p></div><span class="badge">15-minute seating grid</span></div>
+        <div class="search-controls">
+          <div class="field"><label for="diningDate">Dining date (UTC)</label><input id="diningDate" type="date" value="2026-12-17" required></div>
+          <div class="field"><label for="targetTime">Target time (UTC)</label><input id="targetTime" type="time" step="900" value="19:00" required></div>
+          <div class="field"><span class="field-label" id="durationLabel">Duration</span><div class="duration-chips" role="group" aria-labelledby="durationLabel"><button type="button" class="duration-chip" data-duration="60">1h</button><button type="button" class="duration-chip active" data-duration="90">1.5h</button><button type="button" class="duration-chip" data-duration="120">2h</button><button type="button" class="duration-chip" data-duration="180">3h</button></div></div>
+          <div class="field"><label for="tableSearch">Table or booth search (optional)</label><input id="tableSearch" type="search" placeholder="Name or room badge"></div>
+        </div>
+        <p id="searchSummary" class="search-summary" aria-live="polite"></p><div id="finderFeedback" class="feedback" role="status" aria-live="polite"></div>
+      </form>
+      <section id="tableList" class="table-list" aria-label="Table and booth candidates"></section>
+    </section>
+    <section id="bookingsView" class="history-panel" aria-labelledby="bookingsHeading" hidden>
+      <h2 id="bookingsHeading">Bookings</h2><p class="subtle">Daily UTC slot details and scoped cancellation.</p>
+      <div class="history-tools" aria-label="Booking filters"><button type="button" class="filter active" data-filter="active">Active</button><button type="button" class="filter" data-filter="past">Past</button><button type="button" class="filter" data-filter="mine">My Bookings</button></div>
+      <div id="bookingList" class="booking-list"></div>
+    </section>
+  </main>
+  <dialog id="reserveDialog" closedby="any" aria-labelledby="reserveDialogTitle">
+    <form id="reserveForm" novalidate><div class="dialog-head"><p class="eyebrow">One-step confirmation</p><h2 id="reserveDialogTitle">Reserve table</h2></div><div class="dialog-body"><p id="reserveSummary"></p><div class="dialog-grid">
+      <div class="field"><label for="reserveStartDate">Start date (UTC)</label><input id="reserveStartDate" type="date" required></div>
+      <div class="field"><label for="reserveStartTime">Start time (UTC)</label><input id="reserveStartTime" type="time" step="900" required></div>
+      <div class="field"><label for="reserveEndDate">End date (UTC)</label><input id="reserveEndDate" type="date" required></div>
+      <div class="field"><label for="reserveEndTime">End time (UTC)</label><input id="reserveEndTime" type="time" step="900" required></div>
+    </div><button type="button" class="secondary" id="testConflict">Test Conflict</button><div id="reserveFeedback" class="feedback" role="alert" aria-live="assertive"></div></div><div class="dialog-actions"><button type="button" class="secondary" data-close-reserve>Keep Browsing</button><button type="submit" class="primary">Confirm Table</button></div></form>
+  </dialog>
+  <dialog id="cancelDialog" closedby="any" aria-labelledby="cancelDialogTitle"><div class="dialog-head"><p class="eyebrow">Reservation change</p><h2 id="cancelDialogTitle">Cancel booking</h2></div><div class="dialog-body" id="cancelDialogBody"></div><div class="dialog-actions" id="cancelDialogActions"></div></dialog>
+  <script>
+    "use strict";
+    const NOW_UTC = "2026-12-17T14:30:00Z";
+    const HORIZON_UTC = "2027-03-17T14:30:00Z";
+    const NOW_MS = Date.parse(NOW_UTC), HORIZON_MS = Date.parse(HORIZON_UTC), MAX_DURATION_MS = 14 * 86400000;
+    const USERS = ["Alice", "Bob", "Charlie", "David", "Emma", "Frank", "Grace", "Henry", "Isabella", "Jack", "Katherine", "Liam", "Mia", "Noah", "Olivia"];
+    const RESOURCES = ["Iron Man", "Batman", "Wonder Woman", "Spider-Man", "Captain America", "Black Widow", "Thor", "Hulk", "Black Panther", "Doctor Strange", "Scarlet Witch", "Captain Marvel", "Ant-Man", "Wasp", "Hawkeye"];
+    const TABLE_LABELS = ["Chef's Table", "Corner Booth", "Velvet Banquette", "Window Table", "Chef's Counter", "Garden Booth", "Hearth Table", "Emerald Booth", "Grand Table", "Cellar Nook", "Balcony Table", "Sunlit Booth", "Solo Counter", "Patio Table", "Quiet Corner"];
+    const SEEDS = [
+      ["Iron Man", "Alice", "2026-12-15T10:00:00Z", "2026-12-15T12:00:00Z"], ["Iron Man", "Alice", "2026-12-17T16:00:00Z", "2026-12-17T17:30:00Z"], ["Iron Man", "Frank", "2026-12-17T19:00:00Z", "2026-12-17T20:30:00Z"], ["Batman", "Bob", "2026-12-18T01:30:00Z", "2026-12-18T02:30:00Z"], ["Batman", "Charlie", "2026-12-17T18:00:00Z", "2026-12-17T20:00:00Z"], ["Wonder Woman", "David", "2026-12-16T10:00:00Z", "2026-12-19T14:00:00Z"], ["Spider-Man", "Grace", "2026-12-29T23:00:00Z", "2026-12-30T01:30:00Z"], ["Thor", "Emma", "2026-12-17T13:00:00Z", "2026-12-17T15:30:00Z"], ["Black Panther", "Alice", "2026-12-20T15:00:00Z", "2026-12-22T11:00:00Z"]
+    ];
+    let sequence = 0, activeUser = "Alice", durationMinutes = 90, currentFilter = "active", reserveResource = null, cancelContext = null, bookings = [];
+
+    // Escapes dynamic text for templates; accepts any value and returns safe HTML text.
+    function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+    // Combines controls without local timezone dependence; accepts date/time and returns UTC ISO.
+    function combineUtc(date, time) { return `${date}T${/^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time}Z`; }
+    // Formats an instant as explicit UTC; accepts milliseconds and returns ISO text.
+    function formatUtc(ms) { return new Date(ms).toISOString().replace(".000Z", "Z"); }
+    // Splits at each UTC midnight; accepts parent ID/bounds and returns contiguous non-empty slots.
+    function splitDailySlots(parentId, startMs, endMs) {
+      const slots = []; let cursor = startMs;
+      while (cursor < endMs) { const d = new Date(cursor), midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1), end = Math.min(endMs, midnight); slots.push({ id: `${parentId}-slot-${slots.length + 1}`, startUtc: formatUtc(cursor), endUtc: formatUtc(end), cancelled: false }); cursor = end; }
+      return slots;
+    }
+    // Constructs parent and daily children; accepts booking data and returns a parent object.
+    function makeParent(resource, booker, startUtc, endUtc) { const id = `table-${++sequence}`; return { id, resource, booker, startUtc, endUtc, cancelled: false, slots: splitDailySlots(id, Date.parse(startUtc), Date.parse(endUtc)) }; }
+    // Derives lifecycle from fixed now; accepts range/cancel state and returns a status.
+    function lifecycle(startUtc, endUtc, cancelled) { if (cancelled) return "Cancelled"; if (Date.parse(startUtc) > NOW_MS) return "Upcoming"; if (Date.parse(endUtc) <= NOW_MS) return "Past"; return "InProgress"; }
+    // Derives parent lifecycle with last-active-slot rollup; accepts parent and returns status.
+    function parentState(parent) { return lifecycle(parent.startUtc, parent.endUtc, parent.cancelled || !parent.slots.some(s => !s.cancelled)); }
+    // Finds half-open occupancy conflicts; accepts resource/bounds and returns sorted anonymous windows.
+    function findConflicts(resource, startMs, endMs) {
+      const found = []; bookings.forEach(parent => { if (parent.resource !== resource || parent.cancelled) return; parent.slots.forEach(slot => { if (!slot.cancelled && Date.parse(slot.startUtc) < endMs && Date.parse(slot.endUtc) > startMs) found.push({ startUtc: slot.startUtc, endUtc: slot.endUtc }); }); });
+      return found.sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
+    }
+    // Applies every common creation rule; accepts resource/ISO range and returns errors/conflicts.
+    function validateRange(resource, startUtc, endUtc) {
+      const start = Date.parse(startUtc), end = Date.parse(endUtc), errors = [];
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return { errors: ["Enter valid start and end UTC dates and times."], conflicts: [] };
+      if (start % 900000 !== 0 || end % 900000 !== 0 || new Date(start).getUTCSeconds() || new Date(end).getUTCSeconds()) errors.push("Start and end must use 15-minute boundaries with zero seconds and milliseconds.");
+      if (end <= start) errors.push("End must be after start, with a minimum duration of 15 minutes.");
+      if (end - start > MAX_DURATION_MS) errors.push("A booking cannot exceed exactly 14 days.");
+      if (start < NOW_MS) errors.push("Start cannot be in the past; use fixed now 2026-12-17T14:30:00Z or later.");
+      if (end > HORIZON_MS) errors.push("End exceeds the 90-day horizon, 2027-03-17T14:30:00Z.");
+      return { errors, conflicts: errors.length ? [] : findConflicts(resource, start, end), start, end };
+    }
+    // Creates one parent and all slots atomically; accepts range and returns result.
+    function createBooking(resource, startUtc, endUtc) { const result = validateRange(resource, startUtc, endUtc); if (result.errors.length || result.conflicts.length) return result; const parent = makeParent(resource, activeUser, startUtc, endUtc); bookings.push(parent); return { ...result, parent }; }
+    // Renders validation or privacy-safe 409 feedback; accepts target/result and returns nothing.
+    function renderAttempt(target, result) { target.className = "feedback"; target.innerHTML = result.errors.length ? result.errors.map(e => `<div>${escapeHtml(e)}</div>`).join("") : `<strong>409 Conflict — table occupied</strong><ul>${result.conflicts.map(s => `<li class="mono">${escapeHtml(s.startUtc)} → ${escapeHtml(s.endUtc)}</li>`).join("")}</ul>`; }
+    // Reads selected dining search; accepts no input and returns date/time/duration/search values.
+    function readSearch() { return { date: document.getElementById("diningDate").value, time: document.getElementById("targetTime").value, duration: durationMinutes * 60000, query: document.getElementById("tableSearch").value.trim().toLowerCase() }; }
+    // Evaluates one candidate; accepts resource/start/duration and returns enabled state and reason.
+    function candidateState(resource, startMs, durationMs) {
+      const result = validateRange(resource, formatUtc(startMs), formatUtc(startMs + durationMs));
+      if (result.conflicts.length) return { enabled: false, reason: `Occupied: overlaps ${result.conflicts.map(s => `${s.startUtc}–${s.endUtc}`).join(", ")}` };
+      if (result.errors.length) return { enabled: false, reason: result.errors.join(" ") };
+      return { enabled: true, reason: `Open for ${durationMinutes} minutes, ending ${formatUtc(startMs + durationMs)}` };
+    }
+    // Finds next open candidate in 15-minute steps; accepts resource/start/duration and returns milliseconds or null.
+    function findNextFree(resource, startMs, durationMs) {
+      for (let start = Math.max(NOW_MS, Math.ceil(startMs / 900000) * 900000); start + durationMs <= HORIZON_MS; start += 900000) if (!findConflicts(resource, start, start + durationMs).length) return start;
+      return null;
+    }
+    // Renders all filtered rows and 5 accessible candidates per table; accepts no input and returns nothing.
+    function renderTables() {
+      const search = readSearch(), target = Date.parse(combineUtc(search.date, search.time));
+      document.getElementById("searchSummary").textContent = `${search.date} · around ${search.time} UTC · ${durationMinutes / 60}h duration`;
+      if (!Number.isFinite(target)) { document.getElementById("tableList").innerHTML = `<p class="empty">Enter a valid dining date and target UTC time to calculate candidates.</p>`; return; }
+      document.querySelectorAll("[data-duration]").forEach(b => b.classList.toggle("active", Number(b.dataset.duration) === durationMinutes));
+      const resources = RESOURCES.filter(r => !search.query || `${r} ${TABLE_LABELS[RESOURCES.indexOf(r)]}`.toLowerCase().includes(search.query));
+      document.getElementById("tableList").innerHTML = resources.length ? resources.map(resource => {
+        const index = RESOURCES.indexOf(resource), offsets = [-60, -30, 0, 30, 60];
+        const candidates = offsets.map(offset => { const start = target + offset * 60000, state = candidateState(resource, start, search.duration), label = formatUtc(start).slice(11, 16), description = `${label} UTC: ${state.reason}`; return `<button type="button" class="candidate" data-candidate-resource="${escapeHtml(resource)}" data-start="${start}" ${state.enabled ? "" : "disabled"} title="${escapeHtml(description)}" aria-label="${escapeHtml(`${resource}, ${description}`)}">${label}</button>`; });
+        const anyOpen = candidates.some(html => !html.includes("disabled"));
+        return `<article class="table-row"><div><h3 class="table-name">${escapeHtml(resource)} ${escapeHtml(TABLE_LABELS[index])}</h3><p class="subtle">Exclusive table · full-duration seating</p><span class="badge">room: ${escapeHtml(resource)}</span></div><div class="candidates">${candidates.join("")}<button type="button" class="next-free" data-next-free="${escapeHtml(resource)}">Next Free Slot</button><p class="reason">${anyOpen ? "Select a bright time to review the exact UTC window." : "No nearby candidate is open; use Next Free Slot for the earliest valid seating."}</p></div></article>`;
+      }).join("") : `<p class="empty">No tables match your search.</p>`;
+    }
+    // Opens editable native confirmation; accepts resource/start milliseconds and returns nothing.
+    function openReservation(resource, startMs) {
+      reserveResource = resource; const endMs = startMs + durationMinutes * 60000, start = formatUtc(startMs), end = formatUtc(endMs);
+      document.getElementById("reserveDialogTitle").textContent = `Reserve ${resource} ${TABLE_LABELS[RESOURCES.indexOf(resource)]}`;
+      document.getElementById("reserveSummary").innerHTML = `<strong>${escapeHtml(resource)}</strong> · Guest: <strong>${escapeHtml(activeUser)}</strong><br><span class="badge">room: ${escapeHtml(resource)}</span><br><span class="mono">${escapeHtml(start)} → ${escapeHtml(end)}</span>`;
+      document.getElementById("reserveStartDate").value = start.slice(0, 10); document.getElementById("reserveStartTime").value = start.slice(11, 16); document.getElementById("reserveEndDate").value = end.slice(0, 10); document.getElementById("reserveEndTime").value = end.slice(11, 16);
+      document.getElementById("reserveFeedback").textContent = ""; document.getElementById("reserveDialog").showModal();
+    }
+    // Returns lifecycle slots for selected filter; accepts parent and returns visible slots.
+    function visibleSlots(parent) { const effective = currentFilter === "mine" ? "active" : currentFilter; return parent.slots.filter(slot => { const state = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled); return !slot.cancelled && (effective === "active" ? ["Upcoming", "InProgress"].includes(state) : state === "Past"); }); }
+    // Renders Active/Past/My Bookings and cancellation controls; accepts no input and returns nothing.
+    function renderBookings() {
+      document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("active", b.dataset.filter === currentFilter));
+      const cards = bookings.filter(p => currentFilter !== "mine" || p.booker === activeUser).map(parent => ({ parent, slots: visibleSlots(parent) })).filter(item => item.slots.length);
+      document.getElementById("bookingList").innerHTML = cards.length ? cards.map(({ parent, slots }) => { const state = parentState(parent), multi = parent.slots.filter(s => !s.cancelled).length > 1; return `<article class="booking-card"><div class="card-head"><div><h3>${escapeHtml(parent.resource)} ${escapeHtml(TABLE_LABELS[RESOURCES.indexOf(parent.resource)])}</h3><span class="badge">room: ${escapeHtml(parent.resource)}</span></div><div><strong>${state}</strong><p class="subtle">Guest: ${escapeHtml(parent.booker)}</p></div></div><p class="mono">${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}</p><ul class="slot-list">${slots.map(slot => { const slotState = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled); return `<li class="slot"><span class="mono">${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}<br>${slotState}</span>${slotState === "Upcoming" ? `<button type="button" class="danger" data-cancel-slot="${slot.id}" data-parent="${parent.id}">${multi ? "Cancel Only Selected Day" : "Cancel Booking"}</button>` : ""}</li>`; }).join("")}</ul>${state === "Upcoming" && multi ? `<button type="button" class="danger" data-cancel-parent="${parent.id}">Cancel Entire Booking</button>` : ""}${currentFilter !== "past" && state === "InProgress" && multi ? `<p class="lock">Full cancellation locked: this booking has already started. Future days can be cancelled individually.</p>` : ""}</article>`; }).join("") : `<p class="empty">No bookings match this view.</p>`;
+    }
+    // Opens cancellation with clear day/full scope; accepts parent/optional slot IDs and returns nothing.
+    function openCancellation(parentId, slotId) {
+      const parent = bookings.find(p => p.id === parentId); if (!parent) return; const slot = parent.slots.find(s => s.id === slotId), state = parentState(parent), multi = parent.slots.filter(s => !s.cancelled).length > 1; cancelContext = { parentId, slotId };
+      document.getElementById("cancelDialogBody").innerHTML = `<p><strong>${escapeHtml(parent.resource)} Table</strong></p><p class="mono">${slot ? `${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}` : `${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}`}</p><p>${multi ? "Cancel only this UTC day or the entire booking." : "Cancel this single-day booking."}</p>${state === "InProgress" ? `<p class="lock">This booking has already started; full cancellation is locked.</p>` : ""}`;
+      const actions = [`<button type="button" class="secondary" data-dialog-close>Keep Booking</button>`]; if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") actions.push(`<button type="button" class="danger" data-confirm-day>${multi ? "Cancel Only Selected Day" : "Cancel Booking"}</button>`); if (state === "Upcoming" && multi) actions.push(`<button type="button" class="danger" data-confirm-full>Cancel Entire Booking</button>`);
+      document.getElementById("cancelDialogActions").innerHTML = actions.join(""); document.getElementById("cancelDialog").showModal();
+    }
+    // Soft-cancels a day or entire parent; accepts scope and returns nothing.
+    function confirmCancellation(scope) {
+      if (!cancelContext) return; const parent = bookings.find(p => p.id === cancelContext.parentId); if (!parent) return;
+      if (scope === "day") { const slot = parent.slots.find(s => s.id === cancelContext.slotId); if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") slot.cancelled = true; } else if (parentState(parent) === "Upcoming") { parent.cancelled = true; parent.slots.forEach(slot => { if (["Upcoming", "InProgress"].includes(lifecycle(slot.startUtc, slot.endUtc, slot.cancelled))) slot.cancelled = true; }); }
+      if (!parent.slots.some(s => !s.cancelled && ["Upcoming", "InProgress"].includes(lifecycle(s.startUtc, s.endUtc, false)))) parent.cancelled = true; document.getElementById("cancelDialog").close(); cancelContext = null; renderBookings(); renderTables();
+    }
+    // Switches finder/bookings views; accepts view name and returns nothing.
+    function switchView(view) { document.getElementById("findView").hidden = view !== "find"; document.getElementById("bookingsView").hidden = view !== "bookings"; document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === view))); if (view === "bookings") renderBookings(); }
+    // Adds v3-style light-dismiss fallback; accepts no input and returns nothing.
+    function installDialogFallback() {
+      if ("closedBy" in HTMLDialogElement.prototype) return;
+      document.querySelectorAll("dialog").forEach(dialog => { let downOutside = false; const outside = event => { const r = dialog.getBoundingClientRect(); return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom; }; dialog.addEventListener("pointerdown", event => { downOutside = outside(event); }); dialog.addEventListener("pointerup", event => { if (downOutside && outside(event)) dialog.close(); downOutside = false; }); });
+    }
+    // Initializes seed state and all delegated UI events; accepts no input and returns nothing.
+    function initialize() {
+      bookings = SEEDS.map(seed => makeParent(...seed)); const users = document.getElementById("activeUser"); users.innerHTML = USERS.map(user => `<option value="${user}">${user}</option>`).join(""); users.addEventListener("change", () => { activeUser = users.value; renderBookings(); });
+      document.querySelector("nav").addEventListener("click", event => { const b = event.target.closest("[data-view]"); if (b) switchView(b.dataset.view); });
+      document.getElementById("finderForm").addEventListener("input", () => { document.getElementById("finderFeedback").textContent = ""; renderTables(); });
+      document.querySelector(".duration-chips").addEventListener("click", event => { const b = event.target.closest("[data-duration]"); if (b) { durationMinutes = Number(b.dataset.duration); renderTables(); } });
+      document.getElementById("tableList").addEventListener("click", event => {
+        const candidate = event.target.closest("[data-candidate-resource]"), next = event.target.closest("[data-next-free]");
+        if (candidate && !candidate.disabled) openReservation(candidate.dataset.candidateResource, Number(candidate.dataset.start));
+        if (next) { const search = readSearch(), start = findNextFree(next.dataset.nextFree, Date.parse(combineUtc(search.date, search.time)) - 3600000, search.duration), feedback = document.getElementById("finderFeedback"); if (start === null) { feedback.className = "feedback"; feedback.textContent = "No valid conflict-free start is available in the searchable 90-day horizon."; } else openReservation(next.dataset.nextFree, start); }
+      });
+      document.getElementById("testConflict").addEventListener("click", () => { const parent = bookings.find(p => p.resource === reserveResource && p.slots.some(s => !s.cancelled && lifecycle(s.startUtc, s.endUtc, false) === "Upcoming")); const slot = parent?.slots.find(s => !s.cancelled && lifecycle(s.startUtc, s.endUtc, false) === "Upcoming"); if (slot) { document.getElementById("reserveStartDate").value = slot.startUtc.slice(0, 10); document.getElementById("reserveStartTime").value = slot.startUtc.slice(11, 16); document.getElementById("reserveEndDate").value = slot.endUtc.slice(0, 10); document.getElementById("reserveEndTime").value = slot.endUtc.slice(11, 16); } else { document.getElementById("reserveStartDate").value = "2026-12-17"; document.getElementById("reserveStartTime").value = "16:00"; document.getElementById("reserveEndDate").value = "2026-12-17"; document.getElementById("reserveEndTime").value = "17:30"; } });
+      document.getElementById("reserveForm").addEventListener("submit", event => { event.preventDefault(); const startUtc = combineUtc(document.getElementById("reserveStartDate").value, document.getElementById("reserveStartTime").value), endUtc = combineUtc(document.getElementById("reserveEndDate").value, document.getElementById("reserveEndTime").value), result = createBooking(reserveResource, startUtc, endUtc), feedback = document.getElementById("reserveFeedback"); if (result.errors.length || result.conflicts.length) { renderAttempt(feedback, result); return; } document.getElementById("reserveDialog").close(); const note = document.getElementById("finderFeedback"); note.className = "feedback success"; note.textContent = `Table confirmed for ${activeUser}: ${startUtc} → ${endUtc}.`; renderTables(); renderBookings(); });
+      document.querySelector("[data-close-reserve]").addEventListener("click", () => document.getElementById("reserveDialog").close());
+      document.querySelector(".history-tools").addEventListener("click", event => { const b = event.target.closest("[data-filter]"); if (b) { currentFilter = b.dataset.filter; renderBookings(); } });
+      document.getElementById("bookingList").addEventListener("click", event => { const slot = event.target.closest("[data-cancel-slot]"), full = event.target.closest("[data-cancel-parent]"); if (slot) openCancellation(slot.dataset.parent, slot.dataset.cancelSlot); if (full) openCancellation(full.dataset.cancelParent, null); });
+      document.getElementById("cancelDialogActions").addEventListener("click", event => { if (event.target.closest("[data-dialog-close]")) document.getElementById("cancelDialog").close(); if (event.target.closest("[data-confirm-day]")) confirmCancellation("day"); if (event.target.closest("[data-confirm-full]")) confirmCancellation("full"); });
+      installDialogFallback(); renderTables(); renderBookings();
+    }
+    initialize();
+  </script>
+</body>
+</html>

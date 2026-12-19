@@ -1,0 +1,303 @@
+<!doctype html>
+<!--
+  Riva Workspace prototype: an offline enterprise resource board with fifteen
+  synchronized UTC room tracks, snapped pointer selection and a non-modal live
+  booking drawer, plus slot-based booking filters and two-tier cancellation.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Riva Workspace — Resource Timeline</title>
+  <style>
+    :root { --bg: #f1f5f9; --surface: #fff; --ink: #142033; --muted: #53647a; --line: #d2dce7; --cobalt: #2457c5; --cobalt-dark: #183e92; --soft-blue: #eaf0ff; --green: #137a5a; --green-soft: #dff5eb; --red: #ad303c; --red-soft: #ffeaec; --amber: #89500b; --amber-soft: #fff2d9; --past: #dbe2ea; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.4; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid #d97706; outline-offset: 2px; }
+    [hidden] { display: none !important; }
+    .topbar { background: #12233b; color: white; padding: .85rem clamp(.8rem, 3vw, 2rem); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem; }
+    .brand { display: flex; align-items: center; gap: .7rem; }
+    .brand-icon { width: 38px; height: 38px; border-radius: 8px; background: var(--cobalt); display: grid; place-items: center; font-weight: 900; }
+    h1 { font-size: 1.15rem; margin: 0; }
+    .eyebrow { margin: 0 0 .12rem; color: #a9bed8; font-size: .65rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; }
+    .header-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+    .clock { border: 1px solid #476383; border-radius: 999px; padding: .4rem .65rem; background: #1b3453; color: #e9f3ff; font-size: .75rem; white-space: nowrap; }
+    .field { display: grid; gap: .22rem; min-width: 0; }
+    .field label, .field-label { color: var(--muted); font-size: .72rem; font-weight: 750; }
+    .topbar .field label { color: #d5e1ef; }
+    input, select { min-height: 39px; max-width: 100%; border: 1px solid #8292a6; border-radius: 6px; background: white; color: var(--ink); padding: .4rem .52rem; }
+    main { width: min(1540px, 100%); margin: auto; padding: 1rem clamp(.6rem, 2vw, 1.5rem) 2.5rem; }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+    .tab, .filter { border: 1px solid #8292a6; border-radius: 6px; background: white; color: var(--ink); padding: .48rem .75rem; font-weight: 700; }
+    .tab[aria-selected="true"], .filter.active { background: var(--cobalt); border-color: var(--cobalt); color: white; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .85rem; min-width: 0; }
+    .board-toolbar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(145px, .7fr) minmax(170px, .8fr) auto; gap: .7rem; align-items: end; }
+    .date-navigation { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+    .date-navigation > div { min-width: 0; width: 100%; }
+    .date-strip { display: flex; flex: 1 1 0; min-width: 0; gap: .3rem; align-items: center; overflow-x: auto; padding: 2px; }
+    .date-pill { flex: 0 0 auto; border: 1px solid #a0adbd; background: white; color: var(--ink); border-radius: 999px; padding: .35rem .55rem; font-size: .72rem; }
+    .date-pill.selected { background: var(--cobalt); border-color: var(--cobalt); color: white; }
+    .date-pill.today:not(.selected) { border-color: var(--cobalt); color: var(--cobalt-dark); font-weight: 800; }
+    .icon-button { flex: 0 0 auto; width: 33px; height: 33px; border: 1px solid #91a0b2; border-radius: 6px; background: white; color: var(--ink); font-weight: 900; }
+    .zoom { display: flex; border: 1px solid #91a0b2; border-radius: 6px; overflow: hidden; }
+    .zoom button { border: 0; background: white; color: var(--muted); padding: .48rem .6rem; font-weight: 700; white-space: nowrap; }
+    .zoom button.active { background: var(--cobalt); color: white; }
+    .board-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+    .legend { display: flex; flex-wrap: wrap; gap: .75rem; color: var(--muted); font-size: .73rem; }
+    .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: .25rem; vertical-align: -1px; }
+    .primary { border: 1px solid var(--cobalt-dark); background: var(--cobalt); color: white; border-radius: 6px; padding: .5rem .7rem; font-weight: 750; }
+    .primary:hover { background: var(--cobalt-dark); }
+    .secondary { border: 1px solid #8292a6; background: white; color: var(--ink); border-radius: 6px; padding: .48rem .65rem; font-weight: 700; }
+    .timeline-shell { border: 1px solid #b9c5d2; border-radius: 8px; overflow: hidden; }
+    .timeline-layout { display: grid; grid-template-columns: 185px minmax(0, 1fr); }
+    .resource-names { background: #f8fafc; border-right: 1px solid #aebdcd; position: sticky; left: 0; z-index: 4; }
+    .ruler-spacer { height: 35px; border-bottom: 1px solid var(--line); padding: .5rem .6rem; color: var(--muted); font-size: .7rem; font-weight: 800; }
+    .resource-name { height: 46px; display: flex; flex-direction: column; justify-content: center; padding: .25rem .55rem; border-bottom: 1px solid #e2e8ef; overflow: hidden; }
+    .resource-name strong { font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badge { display: inline-block; width: fit-content; max-width: 100%; background: #e8edf3; color: #4b5d71; border-radius: 999px; padding: .08rem .35rem; font: .61rem ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .timeline-scroll { overflow-x: auto; overflow-y: hidden; max-width: 100%; scrollbar-width: thin; }
+    .timeline-canvas { position: relative; min-width: 100%; }
+    .ruler { height: 35px; position: relative; border-bottom: 1px solid var(--line); background: #f8fafc; }
+    .tick { position: absolute; top: 9px; transform: translateX(-50%); font-size: .58rem; color: #52647a; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .tick:first-child { transform: none; } .tick:last-child { transform: translateX(-100%); }
+    .track { height: 46px; position: relative; border-bottom: 1px solid #e2e8ef; background-color: white; background-image: linear-gradient(to right, #edf1f5 1px, transparent 1px); background-size: 2.083333% 100%; touch-action: pan-x; }
+    .track:hover { background-color: #fbfdff; }
+    .slot-block { position: absolute; top: 7px; height: 31px; min-width: 3px; border-radius: 4px; padding: 0 .25rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .64rem; font-weight: 800; text-align: left; z-index: 2; }
+    button.slot-block { border: 1px solid #1d4fa9; }
+    div.slot-block { border: 1px solid transparent; }
+    .upcoming { background: #cfe0ff; color: #173f8b; }
+    .inprogress { background: #bfe9d8; color: #0b5d43; }
+    .past { background: var(--past); color: #4c5b6d; }
+    .ghost { position: absolute; top: 5px; height: 35px; border: 2px dashed; border-radius: 5px; z-index: 3; pointer-events: none; }
+    .ghost.valid { background: rgb(19 122 90 / 25%); border-color: var(--green); }
+    .ghost.invalid { background: rgb(173 48 60 / 24%); border-color: var(--red); }
+    .selection-preview { position: absolute; top: 4px; height: 37px; background: rgb(36 87 197 / 20%); border: 2px solid var(--cobalt); z-index: 5; pointer-events: none; }
+    .scrubber { display: grid; grid-template-columns: auto minmax(100px, 1fr) auto; align-items: center; gap: .5rem; padding: .55rem; background: #f8fafc; }
+    .scrubber input { width: 100%; min-height: 28px; padding: 0; accent-color: var(--cobalt); }
+    .feedback { margin-top: .65rem; border-radius: 7px; padding: .65rem .75rem; background: var(--red-soft); color: #852530; border: 1px solid #e0a2a9; font-size: .84rem; overflow-wrap: anywhere; }
+    .feedback:empty { display: none; }
+    .feedback.success { background: var(--green-soft); color: #0c5e45; border-color: #8cc7b2; }
+    .drawer { position: fixed; z-index: 30; top: 0; right: 0; height: 100dvh; width: min(390px, 100%); background: white; border-left: 1px solid #9cacc0; box-shadow: -15px 0 35px rgb(15 32 55 / 18%); padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
+    .drawer-head { display: flex; align-items: start; justify-content: space-between; gap: .5rem; border-bottom: 1px solid var(--line); padding-bottom: .7rem; margin-bottom: .8rem; }
+    .drawer h2 { margin: 0; color: var(--cobalt-dark); font-size: 1.1rem; }
+    .drawer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+    .drawer-grid .wide { grid-column: 1 / -1; }
+    .ghost-status { border-radius: 6px; padding: .55rem; margin: .75rem 0; font-size: .78rem; background: var(--green-soft); color: #0c5e45; }
+    .ghost-status.conflict { background: var(--red-soft); color: #852530; }
+    .drawer-submit { width: 100%; margin-top: .7rem; }
+    .history-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; margin: .7rem 0 1rem; }
+    .my-scope { margin-left: auto; }
+    .booking-list { display: grid; gap: .7rem; }
+    .booking-card { border: 1px solid var(--line); border-left: 4px solid var(--cobalt); border-radius: 8px; padding: .8rem; }
+    .card-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+    h2, h3 { margin: 0; } h2 { font-size: 1.05rem; } h3 { font-size: .94rem; }
+    .mono { font: .77rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .slot-chips { display: flex; flex-wrap: wrap; gap: .45rem; margin: .65rem 0; }
+    .slot-chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .35rem; background: #f3f6fa; border-radius: 6px; padding: .45rem; }
+    .danger { border: 1px solid var(--red); background: white; color: #8b2731; border-radius: 5px; padding: .35rem .5rem; font-weight: 750; }
+    .lock { background: var(--amber-soft); color: var(--amber); border-radius: 6px; padding: .5rem; font-size: .8rem; }
+    .empty { color: var(--muted); text-align: center; padding: 1rem; }
+    dialog { width: min(540px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); border: 0; border-radius: 11px; padding: 0; color: var(--ink); background: white; overscroll-behavior: contain; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop { background: rgb(12 28 48 / 60%); overscroll-behavior: contain; }
+    .dialog-body { padding: 1.1rem; }
+    .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; padding: .85rem 1.1rem; border-top: 1px solid var(--line); }
+    @media (max-width: 980px) { .board-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .timeline-layout { grid-template-columns: 150px minmax(0, 1fr); } }
+    @media (max-width: 560px) { .board-toolbar { grid-template-columns: 1fr; } .timeline-layout { grid-template-columns: 120px minmax(0, 1fr); } .resource-name { padding-inline: .35rem; } .drawer-grid { grid-template-columns: 1fr; } .drawer-grid .wide { grid-column: auto; } .my-scope { margin-left: 0; } .clock { white-space: normal; } }
+  </style>
+</head>
+<body>
+  <header class="topbar"><div class="brand"><span class="brand-icon" aria-hidden="true">R</span><div><p class="eyebrow">Enterprise resource operations</p><h1>Riva Workspace — Resource Timeline</h1></div></div><div class="header-tools"><span class="clock" aria-label="Fixed simulated UTC clock">UTC · 2026-12-17 · 14:30</span><div class="field"><label for="activeUser">Active User</label><select id="activeUser"></select></div></div></header>
+  <main>
+    <nav aria-label="Workspace views"><button type="button" class="tab" data-view="board" aria-selected="true">Timeline Board</button><button type="button" class="tab" data-view="bookings" aria-selected="false">Bookings</button></nav>
+    <section id="boardView" class="panel" aria-labelledby="boardHeading">
+      <form id="boardControls" novalidate><div class="board-toolbar">
+        <div class="field date-navigation"><span class="field-label">Seven-day UTC date strip</span><div style="display:flex;gap:.3rem;align-items:center"><button type="button" class="icon-button" id="previousDates" aria-label="Previous week">‹</button><div id="dateStrip" class="date-strip"></div><button type="button" class="icon-button" id="nextDates" aria-label="Next week">›</button></div></div>
+        <div class="field"><label for="dateJump">Date jump (UTC)</label><input id="dateJump" type="date" value="2026-12-17"></div>
+        <div class="field"><label for="roomSearch">Resource-name search</label><input id="roomSearch" type="search" placeholder="Search all 15 rooms"></div>
+        <div class="field"><span class="field-label">Timeline zoom</span><div class="zoom" role="group" aria-label="Timeline zoom"><button type="button" class="active" data-zoom="slider">30m Slider</button><button type="button" data-zoom="fit">Fit 24h</button></div></div>
+      </div></form>
+      <div class="board-actions"><div><h2 id="boardHeading">Timeline Board · <span id="selectedDateLabel">2026-12-17</span> UTC</h2><div class="legend"><span><i class="swatch past"></i>Past</span><span><i class="swatch inprogress"></i>InProgress</span><span><i class="swatch upcoming"></i>Upcoming</span><span>Click or drag open track space</span></div></div><button type="button" class="primary" id="openDrawer">Open Booking Drawer</button></div>
+      <div class="timeline-shell"><div class="timeline-layout"><div id="resourceNames" class="resource-names"></div><div id="timelineScroll" class="timeline-scroll" tabindex="0" aria-label="Synchronized room timeline; horizontal scrolling pans ruler and tracks"><div id="timelineCanvas" class="timeline-canvas"></div></div></div><div class="scrubber"><button type="button" class="icon-button" id="panLeft" aria-label="Pan timeline left">‹</button><input id="timelineScrubber" type="range" min="0" max="0" value="0" step="1" aria-label="Horizontal timeline scrubber"><button type="button" class="icon-button" id="panRight" aria-label="Pan timeline right">›</button></div></div>
+      <div id="boardFeedback" class="feedback" role="status" aria-live="polite"></div>
+    </section>
+    <section id="bookingsView" class="panel" aria-labelledby="bookingsHeading" hidden><h2 id="bookingsHeading">Bookings</h2><div class="history-tools"><button type="button" class="filter active" data-filter="active">Active</button><button type="button" class="filter" data-filter="past">Past</button><button type="button" class="filter" data-filter="mine">My Bookings</button><div class="field my-scope"><label for="myScope">My Bookings lifecycle</label><select id="myScope"><option value="active">Active</option><option value="past">Past</option></select></div></div><div id="bookingList" class="booking-list"></div></section>
+  </main>
+  <aside id="bookingDrawer" class="drawer" aria-labelledby="drawerTitle" hidden>
+    <div class="drawer-head"><div><p class="eyebrow">Non-blocking slide-over</p><h2 id="drawerTitle">New resource booking</h2></div><button type="button" class="icon-button" id="closeDrawer" aria-label="Close booking drawer">×</button></div>
+    <form id="drawerForm" novalidate><div class="drawer-grid">
+      <div class="field wide"><label for="drawerResource">Resource</label><select id="drawerResource"></select></div>
+      <div class="field"><label for="drawerStartDate">Start date (UTC)</label><input id="drawerStartDate" type="date" value="2026-12-18" required></div>
+      <div class="field"><label for="drawerStartTime">Start time (UTC)</label><input id="drawerStartTime" type="time" step="900" value="10:00" required></div>
+      <div class="field"><label for="drawerEndDate">End date (UTC)</label><input id="drawerEndDate" type="date" value="2026-12-18" required></div>
+      <div class="field"><label for="drawerEndTime">End time (UTC)</label><input id="drawerEndTime" type="time" step="900" value="11:00" required></div>
+    </div><div id="ghostStatus" class="ghost-status" role="status" aria-live="polite">Live timeline ghost</div><div id="drawerFeedback" class="feedback" role="alert" aria-live="assertive"></div><button type="submit" class="primary drawer-submit">Create Booking</button></form>
+  </aside>
+  <dialog id="cancelDialog" closedby="any" aria-labelledby="cancelDialogTitle"><div class="dialog-body"><h2 id="cancelDialogTitle">Cancel booking</h2><div id="cancelDialogBody"></div></div><div class="dialog-actions" id="cancelDialogActions"></div></dialog>
+  <script>
+    "use strict";
+    const NOW_UTC = "2026-12-17T14:30:00Z";
+    const HORIZON_UTC = "2027-03-17T14:30:00Z";
+    const NOW_MS = Date.parse(NOW_UTC), HORIZON_MS = Date.parse(HORIZON_UTC), MAX_DURATION_MS = 14 * 86400000;
+    const USERS = ["Alice", "Bob", "Charlie", "David", "Emma", "Frank", "Grace", "Henry", "Isabella", "Jack", "Katherine", "Liam", "Mia", "Noah", "Olivia"];
+    const RESOURCES = ["Iron Man", "Batman", "Wonder Woman", "Spider-Man", "Captain America", "Black Widow", "Thor", "Hulk", "Black Panther", "Doctor Strange", "Scarlet Witch", "Captain Marvel", "Ant-Man", "Wasp", "Hawkeye"];
+    const SEEDS = [
+      ["Iron Man", "Alice", "2026-12-15T10:00:00Z", "2026-12-15T12:00:00Z"], ["Iron Man", "Alice", "2026-12-17T16:00:00Z", "2026-12-17T17:30:00Z"], ["Iron Man", "Frank", "2026-12-17T19:00:00Z", "2026-12-17T20:30:00Z"], ["Batman", "Bob", "2026-12-18T01:30:00Z", "2026-12-18T02:30:00Z"], ["Batman", "Charlie", "2026-12-17T18:00:00Z", "2026-12-17T20:00:00Z"], ["Wonder Woman", "David", "2026-12-16T10:00:00Z", "2026-12-19T14:00:00Z"], ["Spider-Man", "Grace", "2026-12-29T23:00:00Z", "2026-12-30T01:30:00Z"], ["Thor", "Emma", "2026-12-17T13:00:00Z", "2026-12-17T15:30:00Z"], ["Black Panther", "Alice", "2026-12-20T15:00:00Z", "2026-12-22T11:00:00Z"]
+    ];
+    let sequence = 0, activeUser = "Alice", selectedDate = "2026-12-17", stripStart = "2026-12-16", zoomMode = "slider", currentFilter = "active", myScope = "active", drag = null, cancelContext = null, bookings = [];
+
+    // Escapes template values; accepts any value and returns HTML-safe text.
+    function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+    // Combines controls as explicit UTC; accepts date/time strings and returns ISO text.
+    function combineUtc(date, time) { return `${date}T${/^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time}Z`; }
+    // Formats milliseconds without local timezone influence; accepts instant and returns UTC ISO.
+    function formatUtc(ms) { return new Date(ms).toISOString().replace(".000Z", "Z"); }
+    // Adds whole UTC days; accepts date string/count and returns YYYY-MM-DD.
+    function addDays(date, days) { return formatUtc(Date.parse(`${date}T00:00:00Z`) + days * 86400000).slice(0, 10); }
+    // Splits accepted ranges at UTC midnight; accepts parent ID/bounds and returns child slots.
+    function splitDailySlots(parentId, startMs, endMs) { const slots = []; let cursor = startMs; while (cursor < endMs) { const d = new Date(cursor), midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1), end = Math.min(endMs, midnight); slots.push({ id: `${parentId}-slot-${slots.length + 1}`, startUtc: formatUtc(cursor), endUtc: formatUtc(end), cancelled: false }); cursor = end; } return slots; }
+    // Creates a parent model and child slots; accepts seed/create data and returns a parent.
+    function makeParent(resource, booker, startUtc, endUtc) { const id = `booking-${++sequence}`; return { id, resource, booker, startUtc, endUtc, cancelled: false, slots: splitDailySlots(id, Date.parse(startUtc), Date.parse(endUtc)) }; }
+    // Derives lifecycle against fixed now; accepts range/cancel flag and returns a status.
+    function lifecycle(startUtc, endUtc, cancelled) { if (cancelled) return "Cancelled"; if (Date.parse(startUtc) > NOW_MS) return "Upcoming"; if (Date.parse(endUtc) <= NOW_MS) return "Past"; return "InProgress"; }
+    // Derives parent state and last-slot cancellation; accepts parent and returns status.
+    function parentState(parent) { return lifecycle(parent.startUtc, parent.endUtc, parent.cancelled || !parent.slots.some(s => !s.cancelled)); }
+    // Finds every active half-open overlap; accepts resource/bounds and returns sorted private windows.
+    function findConflicts(resource, startMs, endMs) { const found = []; bookings.forEach(parent => { if (parent.resource !== resource || parent.cancelled) return; parent.slots.forEach(slot => { if (!slot.cancelled && Date.parse(slot.startUtc) < endMs && Date.parse(slot.endUtc) > startMs) found.push({ startUtc: slot.startUtc, endUtc: slot.endUtc }); }); }); return found.sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc)); }
+    // Validates shared UTC grid, duration and bounds; accepts range and returns result.
+    function validateRange(resource, startUtc, endUtc) {
+      const start = Date.parse(startUtc), end = Date.parse(endUtc), errors = [];
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return { errors: ["Enter valid start and end UTC dates and times."], conflicts: [] };
+      if (start % 900000 !== 0 || end % 900000 !== 0 || new Date(start).getUTCSeconds() || new Date(end).getUTCSeconds()) errors.push("Start and end must use 15-minute boundaries with zero seconds and milliseconds.");
+      if (end <= start) errors.push("End must be after start, with a minimum duration of 15 minutes.");
+      if (end - start > MAX_DURATION_MS) errors.push("A booking cannot exceed exactly 14 days.");
+      if (start < NOW_MS) errors.push("Start cannot be in the past; use fixed now 2026-12-17T14:30:00Z or later.");
+      if (end > HORIZON_MS) errors.push("End exceeds the 90-day horizon, 2027-03-17T14:30:00Z.");
+      return { errors, conflicts: errors.length ? [] : findConflicts(resource, start, end), start, end };
+    }
+    // Atomically creates parent and daily slots; accepts range and returns result.
+    function createBooking(resource, startUtc, endUtc) { const result = validateRange(resource, startUtc, endUtc); if (result.errors.length || result.conflicts.length) return result; const parent = makeParent(resource, activeUser, startUtc, endUtc); bookings.push(parent); return { ...result, parent }; }
+    // Renders specific errors or sorted 409 windows; accepts target/result and returns nothing.
+    function renderAttempt(target, result) { target.className = "feedback"; target.innerHTML = result.errors.length ? result.errors.map(e => `<div>${escapeHtml(e)}</div>`).join("") : `<strong>409 Conflict — resource occupied</strong><ul>${result.conflicts.map(s => `<li class="mono">${escapeHtml(s.startUtc)} → ${escapeHtml(s.endUtc)}</li>`).join("")}</ul>`; }
+    // Returns resources matching the board search; accepts no input and returns ordered resources.
+    function filteredResources() { const query = document.getElementById("roomSearch").value.trim().toLowerCase(); return RESOURCES.filter(resource => resource.toLowerCase().includes(query)); }
+    // Renders seven date pills around the strip start; accepts no input and returns nothing.
+    function renderDateStrip() {
+      const days = Array.from({ length: 7 }, (_, i) => addDays(stripStart, i));
+      document.getElementById("dateStrip").innerHTML = days.map(day => `<button type="button" class="date-pill ${day === selectedDate ? "selected" : ""} ${day === "2026-12-17" ? "today" : ""}" data-date="${day}" aria-pressed="${day === selectedDate}">${day.slice(5)}${day === "2026-12-17" ? " · Today" : ""}</button>`).join("");
+      document.getElementById("selectedDateLabel").textContent = selectedDate; document.getElementById("dateJump").value = selectedDate;
+    }
+    // Reads drawer range; accepts no input and returns resource and UTC ISO bounds.
+    function readDrawer() { return { resource: document.getElementById("drawerResource").value, startUtc: combineUtc(document.getElementById("drawerStartDate").value, document.getElementById("drawerStartTime").value), endUtc: combineUtc(document.getElementById("drawerEndDate").value, document.getElementById("drawerEndTime").value) }; }
+    // Calculates live ghost placement and state; accepts no input and returns ghost data or null.
+    function ghostData() {
+      if (document.getElementById("bookingDrawer").hidden) return null;
+      const range = readDrawer(), start = Date.parse(range.startUtc), end = Date.parse(range.endUtc), result = validateRange(range.resource, range.startUtc, range.endUtc), valid = !result.errors.length && !result.conflicts.length;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || range.startUtc.slice(0, 10) !== selectedDate) return { resource: range.resource, valid, visible: false, result };
+      const dayStart = Date.parse(`${selectedDate}T00:00:00Z`), left = Math.max(0, (start - dayStart) / 86400000 * 100), right = Math.min(100, (end - dayStart) / 86400000 * 100);
+      return { resource: range.resource, valid, visible: right > left, left, width: right - left, result };
+    }
+    // Renders shared ruler, filtered names and all tracks; accepts no input and returns nothing.
+    function renderTimeline() {
+      const resources = filteredResources(), scroll = document.getElementById("timelineScroll"), canvas = document.getElementById("timelineCanvas"), ghost = ghostData();
+      canvas.style.width = zoomMode === "slider" ? "1440px" : `${Math.max(1, scroll.clientWidth)}px`;
+      const ticks = Array.from({ length: 49 }, (_, i) => `<span class="tick" style="left:${i / 48 * 100}%">${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}</span>`).join("");
+      document.getElementById("resourceNames").innerHTML = `<div class="ruler-spacer">RESOURCE / UTC</div>${resources.map(resource => `<div class="resource-name"><strong>${escapeHtml(resource)}</strong><span class="badge">room: ${escapeHtml(resource)}</span></div>`).join("")}`;
+      canvas.innerHTML = `<div class="ruler">${ticks}</div>${resources.map(resource => {
+        const dayStart = Date.parse(`${selectedDate}T00:00:00Z`), dayEnd = dayStart + 86400000;
+        const slots = bookings.filter(p => p.resource === resource && !p.cancelled).flatMap(p => p.slots.filter(s => !s.cancelled && Date.parse(s.startUtc) < dayEnd && Date.parse(s.endUtc) > dayStart).map(s => ({ ...s, parentId: p.id })));
+        const blocks = slots.map(slot => { const start = Date.parse(slot.startUtc), end = Date.parse(slot.endUtc), state = lifecycle(slot.startUtc, slot.endUtc, false), left = Math.max(0, (start - dayStart) / 86400000 * 100), right = Math.min(100, (end - dayStart) / 86400000 * 100), text = `${slot.startUtc.slice(11, 16)} ${state}`, attrs = `class="slot-block ${state.toLowerCase()}" style="left:${left}%;width:${Math.max(.2, right - left)}%" title="${escapeHtml(`${slot.startUtc} → ${slot.endUtc} · ${state}`)}"`; return state === "Upcoming" ? `<button type="button" ${attrs} data-cancel-slot="${slot.id}" data-parent="${slot.parentId}" aria-label="Cancel ${escapeHtml(resource)} ${escapeHtml(slot.startUtc)}">${text}</button>` : `<div ${attrs}>${text}</div>`; }).join("");
+        const ghostHtml = ghost && ghost.resource === resource && ghost.visible ? `<span class="ghost ${ghost.valid ? "valid" : "invalid"}" style="left:${ghost.left}%;width:${Math.max(.2, ghost.width)}%"></span>` : "";
+        return `<div class="track" data-track-resource="${escapeHtml(resource)}" aria-label="${escapeHtml(resource)} open-space selection track">${blocks}${ghostHtml}</div>`;
+      }).join("")}`;
+      document.querySelectorAll("[data-zoom]").forEach(b => b.classList.toggle("active", b.dataset.zoom === zoomMode));
+      requestAnimationFrame(updateScrubber);
+    }
+    // Updates scrubber bounds from actual overflow; accepts no input and returns nothing.
+    function updateScrubber() { const scroll = document.getElementById("timelineScroll"), range = document.getElementById("timelineScrubber"), max = Math.max(0, scroll.scrollWidth - scroll.clientWidth); range.max = String(max); range.value = String(Math.min(max, scroll.scrollLeft)); }
+    // Pans ruler and tracks through their one scroll container; accepts pixel delta and returns nothing.
+    function panTimeline(delta) { const scroll = document.getElementById("timelineScroll"); scroll.scrollLeft = Math.max(0, Math.min(scroll.scrollWidth - scroll.clientWidth, scroll.scrollLeft + delta)); updateScrubber(); }
+    // Updates ghost color/message immediately; accepts no input and returns nothing.
+    function updateGhost() {
+      const ghost = ghostData(), status = document.getElementById("ghostStatus");
+      if (ghost) { const conflicts = ghost.result.conflicts || [], errors = ghost.result.errors || []; status.className = `ghost-status ${ghost.valid ? "" : "conflict"}`; status.textContent = ghost.valid ? `Available: green live ghost on ${ghost.resource}.` : conflicts.length ? `Red ghost: ${conflicts.length} overlapping UTC slot(s). Submit for full 409 Conflict details.` : `Red ghost: ${errors[0] || "Select a visible positive UTC range."}`; }
+      renderTimeline();
+    }
+    // Opens non-modal drawer with selected range; accepts resource/start/end ISO and returns nothing.
+    function openDrawer(resource, startUtc, endUtc) {
+      document.getElementById("drawerResource").value = resource; document.getElementById("drawerStartDate").value = startUtc.slice(0, 10); document.getElementById("drawerStartTime").value = startUtc.slice(11, 16); document.getElementById("drawerEndDate").value = endUtc.slice(0, 10); document.getElementById("drawerEndTime").value = endUtc.slice(11, 16); document.getElementById("drawerFeedback").textContent = ""; document.getElementById("bookingDrawer").hidden = false; updateGhost();
+    }
+    // Computes open snapped gaps including past-time cutoff; accepts resource/day and returns minute gaps.
+    function openGaps(resource, day) {
+      const dayStart = Date.parse(`${day}T00:00:00Z`), dayEnd = dayStart + 86400000;
+      if (dayEnd <= NOW_MS) return [];
+      const blocks = bookings.filter(p => p.resource === resource).flatMap(p => p.slots).filter(s => !s.cancelled && Date.parse(s.startUtc) < dayEnd && Date.parse(s.endUtc) > dayStart).map(s => ({ start: Math.max(0, (Date.parse(s.startUtc) - dayStart) / 60000), end: Math.min(1440, (Date.parse(s.endUtc) - dayStart) / 60000) }));
+      if (dayStart < NOW_MS && NOW_MS < dayEnd) blocks.push({ start: 0, end: (NOW_MS - dayStart) / 60000 });
+      blocks.sort((a, b) => a.start - b.start); const gaps = []; let cursor = dayStart < NOW_MS && NOW_MS >= dayEnd ? 1440 : 0;
+      blocks.forEach(block => { if (block.start > cursor) gaps.push({ start: cursor, end: block.start }); cursor = Math.max(cursor, block.end); }); if (cursor < 1440) gaps.push({ start: cursor, end: 1440 }); return gaps.filter(g => g.end - g.start >= 15);
+    }
+    // Converts pointer position to snapped minute; accepts event/track and returns 0–1440 minute.
+    function pointerMinute(event, track) { const r = track.getBoundingClientRect(), raw = Math.max(0, Math.min(1440, (event.clientX - r.left) / r.width * 1440)); return Math.max(0, Math.min(1425, Math.floor(raw / 15) * 15)); }
+    // Starts or updates open-track selection; accepts pointer event and returns nothing.
+    function beginSelection(event) {
+      const track = event.target.closest("[data-track-resource]"); if (!track || event.target.closest(".slot-block")) return;
+      const minute = pointerMinute(event, track), resource = track.dataset.trackResource, gap = openGaps(resource, selectedDate).find(g => minute >= g.start && minute < g.end); if (!gap) return;
+      drag = { track, resource, gap, anchor: minute, current: minute }; track.setPointerCapture?.(event.pointerId); showSelectionPreview(); event.preventDefault();
+    }
+    // Displays clamped drag selection; accepts no input and returns nothing.
+    function showSelectionPreview() {
+      if (!drag) return; drag.track.querySelector(".selection-preview")?.remove(); const start = Math.max(drag.gap.start, Math.min(drag.anchor, drag.current)), end = Math.min(drag.gap.end, Math.max(drag.anchor, drag.current) + 15), preview = document.createElement("span"); preview.className = "selection-preview"; preview.style.left = `${start / 1440 * 100}%`; preview.style.width = `${Math.max(15, end - start) / 1440 * 100}%`; drag.track.append(preview);
+    }
+    // Completes click/drag selection and opens keyboard-editable drawer; accepts no input and returns nothing.
+    function finishSelection() {
+      if (!drag) return; const current = drag, startMinute = Math.abs(current.current - current.anchor) < 15 ? current.anchor : Math.min(current.anchor, current.current), desiredEnd = Math.abs(current.current - current.anchor) < 15 ? current.anchor + 60 : Math.max(current.anchor, current.current) + 15, endMinute = Math.min(current.gap.end, desiredEnd), validStart = Math.max(current.gap.start, startMinute);
+      current.track.querySelector(".selection-preview")?.remove(); drag = null; if (endMinute <= validStart) return; const dayStart = Date.parse(`${selectedDate}T00:00:00Z`); selectedResourceForDrawer(current.resource); openDrawer(current.resource, formatUtc(dayStart + validStart * 60000), formatUtc(dayStart + endMinute * 60000));
+    }
+    // Keeps resource select synchronized; accepts resource and returns nothing.
+    function selectedResourceForDrawer(resource) { document.getElementById("drawerResource").value = resource; }
+    // Returns lifecycle-partitioned slots; accepts parent and returns visible children.
+    function visibleSlots(parent) { const effective = currentFilter === "mine" ? myScope : currentFilter; return parent.slots.filter(slot => { const state = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled); return !slot.cancelled && (effective === "active" ? ["Upcoming", "InProgress"].includes(state) : state === "Past"); }); }
+    // Renders booking cards, chips and cancellation actions; accepts no input and returns nothing.
+    function renderBookings() {
+      document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("active", b.dataset.filter === currentFilter));
+      const cards = bookings.filter(p => currentFilter !== "mine" || p.booker === activeUser).map(parent => ({ parent, slots: visibleSlots(parent) })).filter(item => item.slots.length);
+      document.getElementById("bookingList").innerHTML = cards.length ? cards.map(({ parent, slots }) => { const state = parentState(parent), multi = parent.slots.filter(s => !s.cancelled).length > 1; return `<article class="booking-card"><div class="card-head"><div><h3>${escapeHtml(parent.resource)}</h3><span class="badge">room: ${escapeHtml(parent.resource)}</span></div><div><strong>${state}</strong><p>Booker: ${escapeHtml(parent.booker)}</p></div></div><p class="mono">${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}</p><div class="slot-chips">${slots.map(slot => { const slotState = lifecycle(slot.startUtc, slot.endUtc, slot.cancelled); return `<span class="slot-chip"><span class="mono">${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)} · ${slotState}</span>${slotState === "Upcoming" ? `<button type="button" class="danger" data-list-cancel-slot="${slot.id}" data-parent="${parent.id}">${multi ? "Cancel Only Selected Day" : "Cancel Booking"}</button>` : ""}</span>`; }).join("")}</div>${state === "Upcoming" && multi ? `<button type="button" class="danger" data-cancel-parent="${parent.id}">Cancel Entire Booking</button>` : ""}${currentFilter !== "past" && state === "InProgress" && multi ? `<p class="lock">Full cancellation locked: this booking has already started. Future days can be cancelled individually.</p>` : ""}</article>`; }).join("") : `<p class="empty">No bookings match this view.</p>`;
+    }
+    // Opens shared native cancellation dialog; accepts parent/optional slot IDs and returns nothing.
+    function openCancellation(parentId, slotId) {
+      const parent = bookings.find(p => p.id === parentId); if (!parent) return; const slot = parent.slots.find(s => s.id === slotId), state = parentState(parent), multi = parent.slots.filter(s => !s.cancelled).length > 1; cancelContext = { parentId, slotId };
+      document.getElementById("cancelDialogBody").innerHTML = `<p><strong>${escapeHtml(parent.resource)}</strong> <span class="badge">room: ${escapeHtml(parent.resource)}</span></p><p class="mono">${slot ? `${escapeHtml(slot.startUtc)} → ${escapeHtml(slot.endUtc)}` : `${escapeHtml(parent.startUtc)} → ${escapeHtml(parent.endUtc)}`}</p><p>${multi ? "Cancel only the selected UTC day or the entire booking." : "Cancel this single-day booking."}</p>${state === "InProgress" ? `<p class="lock">This booking has already started; full cancellation is locked.</p>` : ""}`;
+      const actions = [`<button type="button" class="secondary" data-dialog-close>Keep Booking</button>`]; if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") actions.push(`<button type="button" class="danger" data-confirm-day>${multi ? "Cancel Only Selected Day" : "Cancel Booking"}</button>`); if (state === "Upcoming" && multi) actions.push(`<button type="button" class="danger" data-confirm-full>Cancel Entire Booking</button>`); document.getElementById("cancelDialogActions").innerHTML = actions.join(""); document.getElementById("cancelDialog").showModal();
+    }
+    // Soft-cancels requested scope and rolls up empty parent; accepts scope and returns nothing.
+    function confirmCancellation(scope) {
+      if (!cancelContext) return; const parent = bookings.find(p => p.id === cancelContext.parentId); if (!parent) return;
+      if (scope === "day") { const slot = parent.slots.find(s => s.id === cancelContext.slotId); if (slot && lifecycle(slot.startUtc, slot.endUtc, slot.cancelled) === "Upcoming") slot.cancelled = true; } else if (parentState(parent) === "Upcoming") { parent.cancelled = true; parent.slots.forEach(slot => { if (["Upcoming", "InProgress"].includes(lifecycle(slot.startUtc, slot.endUtc, slot.cancelled))) slot.cancelled = true; }); }
+      if (!parent.slots.some(s => !s.cancelled && ["Upcoming", "InProgress"].includes(lifecycle(s.startUtc, s.endUtc, false)))) parent.cancelled = true; document.getElementById("cancelDialog").close(); cancelContext = null; renderBookings(); renderTimeline();
+    }
+    // Changes primary view; accepts view key and returns nothing.
+    function switchView(view) { document.getElementById("boardView").hidden = view !== "board"; document.getElementById("bookingsView").hidden = view !== "bookings"; document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === view))); if (view === "bookings") renderBookings(); else renderTimeline(); }
+    // Installs pointer fallback only without closedBy; accepts no input and returns nothing.
+    function installDialogFallback() { if ("closedBy" in HTMLDialogElement.prototype) return; const dialog = document.getElementById("cancelDialog"); let downOutside = false; const outside = event => { const r = dialog.getBoundingClientRect(); return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom; }; dialog.addEventListener("pointerdown", event => { downOutside = outside(event); }); dialog.addEventListener("pointerup", event => { if (downOutside && outside(event)) dialog.close(); downOutside = false; }); }
+    // Initializes exact mock domain and interactive board events; accepts no input and returns nothing.
+    function initialize() {
+      bookings = SEEDS.map(seed => makeParent(...seed)); const users = document.getElementById("activeUser"); users.innerHTML = USERS.map(user => `<option value="${user}">${user}</option>`).join(""); users.addEventListener("change", () => { activeUser = users.value; renderBookings(); }); document.getElementById("drawerResource").innerHTML = RESOURCES.map(resource => `<option value="${resource}">${resource}</option>`).join("");
+      document.querySelector("nav").addEventListener("click", event => { const b = event.target.closest("[data-view]"); if (b) switchView(b.dataset.view); });
+      document.getElementById("dateStrip").addEventListener("click", event => { const b = event.target.closest("[data-date]"); if (b) { selectedDate = b.dataset.date; renderDateStrip(); renderTimeline(); } });
+      document.getElementById("previousDates").addEventListener("click", () => { stripStart = addDays(stripStart, -1); selectedDate = addDays(selectedDate, -1); renderDateStrip(); renderTimeline(); }); document.getElementById("nextDates").addEventListener("click", () => { stripStart = addDays(stripStart, 1); selectedDate = addDays(selectedDate, 1); renderDateStrip(); renderTimeline(); });
+      document.getElementById("dateJump").addEventListener("change", event => { if (event.target.value) { selectedDate = event.target.value; stripStart = addDays(selectedDate, -1); renderDateStrip(); renderTimeline(); } }); document.getElementById("roomSearch").addEventListener("input", renderTimeline);
+      document.querySelector(".zoom").addEventListener("click", event => { const b = event.target.closest("[data-zoom]"); if (b) { zoomMode = b.dataset.zoom; renderTimeline(); } }); document.getElementById("timelineScrubber").addEventListener("input", event => { document.getElementById("timelineScroll").scrollLeft = Number(event.target.value); }); document.getElementById("timelineScroll").addEventListener("scroll", updateScrubber); document.getElementById("panLeft").addEventListener("click", () => panTimeline(-240)); document.getElementById("panRight").addEventListener("click", () => panTimeline(240));
+      document.getElementById("timelineCanvas").addEventListener("pointerdown", beginSelection); document.addEventListener("pointermove", event => { if (drag) { drag.current = Math.max(drag.gap.start, Math.min(drag.gap.end - 15, pointerMinute(event, drag.track))); showSelectionPreview(); } }); document.addEventListener("pointerup", finishSelection);
+      document.getElementById("timelineCanvas").addEventListener("click", event => { const b = event.target.closest("[data-cancel-slot]"); if (b) openCancellation(b.dataset.parent, b.dataset.cancelSlot); });
+      document.getElementById("openDrawer").addEventListener("click", () => openDrawer(filteredResources()[0] || RESOURCES[0], "2026-12-18T10:00:00Z", "2026-12-18T11:00:00Z")); document.getElementById("closeDrawer").addEventListener("click", () => { document.getElementById("bookingDrawer").hidden = true; renderTimeline(); }); document.getElementById("drawerForm").addEventListener("input", () => { document.getElementById("drawerFeedback").textContent = ""; updateGhost(); });
+      document.getElementById("drawerForm").addEventListener("submit", event => { event.preventDefault(); const range = readDrawer(), result = createBooking(range.resource, range.startUtc, range.endUtc), feedback = document.getElementById("drawerFeedback"); if (result.errors.length || result.conflicts.length) { renderAttempt(feedback, result); updateGhost(); return; } document.getElementById("bookingDrawer").hidden = true; const note = document.getElementById("boardFeedback"); note.className = "feedback success"; note.textContent = `Booking created for ${activeUser}: ${range.startUtc} → ${range.endUtc}. ${result.parent.slots.length} daily slot(s).`; renderTimeline(); renderBookings(); });
+      document.querySelector(".history-tools").addEventListener("click", event => { const b = event.target.closest("[data-filter]"); if (b) { currentFilter = b.dataset.filter; renderBookings(); } }); document.getElementById("myScope").addEventListener("change", event => { myScope = event.target.value; renderBookings(); });
+      document.getElementById("bookingList").addEventListener("click", event => { const slot = event.target.closest("[data-list-cancel-slot]"), full = event.target.closest("[data-cancel-parent]"); if (slot) openCancellation(slot.dataset.parent, slot.dataset.listCancelSlot); if (full) openCancellation(full.dataset.cancelParent, null); }); document.getElementById("cancelDialogActions").addEventListener("click", event => { if (event.target.closest("[data-dialog-close]")) document.getElementById("cancelDialog").close(); if (event.target.closest("[data-confirm-day]")) confirmCancellation("day"); if (event.target.closest("[data-confirm-full]")) confirmCancellation("full"); });
+      installDialogFallback(); renderDateStrip(); renderTimeline(); renderBookings();
+    }
+    initialize();
+  </script>
+</body>
+</html>

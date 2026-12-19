@@ -1,0 +1,1481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Riva Meeting Room Booking — UI Prototype v3 (Horizontal Timeline Slider)</title>
+  <!--
+    UI PROTOTYPE v3 (archived under docs/UI-requirements/).
+    Changes from v2:
+      1. Replaces vertical stacked availability rows with a clean horizontal 24-hour UTC timeline slide bar
+         matching the user's sketch (time ticks 00:00, 00:30, 01:00, 01:30, 02:00... along top, solid "Booked"
+         blocks on the bar, open clickable/draggable booking space for all free time, and a horizontal
+         slider scrubber + prev/next scroll arrows underneath).
+      2. Supports both clicking an open slot AND click-and-dragging across open space to select a custom
+         15-minute-aligned UTC window (automatically clamped against booked/past blocks) to open the modal.
+      3. Keeps a minimal booked-only summary list below the bar for quick Cancel actions, plus the compact
+         unified Calendar + Time modal from v2.
+  -->
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --border: #d8e0ea;
+      --border-strong: #64748b;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-soft: #eff6ff;
+      --primary-border: #93c5fd;
+      --booked-bg: #dbeafe;
+      --booked-border: #2563eb;
+      --booked-text: #1e3a8a;
+      --inprog-bg: #d1fae5;
+      --inprog-border: #059669;
+      --inprog-text: #065f46;
+      --past-bg: #e2e8f0;
+      --past-text: #64748b;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --danger-border: #fca5a5;
+      --warn-soft: #fffbeb;
+      --warn-border: #fcd34d;
+      --success: #047857;
+      --success-soft: #ecfdf5;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-lg: 0 20px 45px rgba(15, 23, 42, 0.22);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding-block-end: 2.5rem;
+    }
+
+    button, input, select {
+      font: inherit;
+      font-size: max(1rem, 1em);
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      background: var(--surface);
+      border-block-end: 1px solid var(--border);
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .brand-user { display: flex; align-items: center; gap: 0.8rem; }
+
+    .avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .user-meta { display: flex; flex-direction: column; line-height: 1.2; }
+    .user-meta .eyebrow {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+    .user-meta .active-name { font-size: 1.02rem; font-weight: 700; }
+
+    .utc-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid #bfdbfe;
+    }
+
+    .header-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.85rem; }
+    .control-group { display: flex; flex-direction: column; gap: 0.2rem; }
+    .control-group label { font-size: 0.76rem; font-weight: 600; color: var(--text-muted); }
+
+    select {
+      min-height: 42px;
+      padding: 0.4rem 0.75rem;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-height: 42px;
+      padding: 0 0.8rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      cursor: pointer;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+    .toggle-pill input { accent-color: var(--primary); width: 17px; height: 17px; margin: 0; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      min-height: 42px;
+      padding: 0.5rem 1rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+    .btn-secondary:hover { background: var(--surface-subtle); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger-outline {
+      background: var(--surface);
+      color: var(--danger);
+      border-color: var(--danger-border);
+      min-height: 32px;
+      padding: 0.2rem 0.65rem;
+      font-size: 0.82rem;
+    }
+    .btn-danger-outline:hover { background: var(--danger-soft); }
+
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+    .icon-btn:hover { background: var(--surface-subtle); }
+
+    /* Workspace Layout */
+    .shell {
+      max-width: 1220px;
+      margin: 1.4rem auto;
+      padding: 0 1.25rem;
+      display: grid;
+      grid-template-columns: 295px minmax(0, 1fr);
+      gap: 1.4rem;
+      align-items: start;
+    }
+    @media (max-width: 880px) { .shell { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 1.15rem 1.25rem;
+      min-width: 0;
+    }
+
+    /* Left Sidebar Calendar */
+    .cal-header { display: flex; align-items: center; justify-content: space-between; margin-block-end: 0.75rem; }
+    .cal-header h2 { margin: 0; font-size: 0.98rem; }
+    .cal-nav { display: flex; gap: 0.3rem; }
+
+    .cal-weekdays, .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+      text-align: center;
+    }
+    .cal-weekdays span { font-size: 0.73rem; font-weight: 700; color: var(--text-muted); padding-block-end: 0.25rem; }
+
+    .cal-day {
+      min-height: 35px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.85rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2px;
+    }
+    .cal-day:hover { background: var(--surface-subtle); border-color: var(--border); }
+    .cal-day.is-past { color: #94a3b8; }
+    .cal-day.is-today { border-color: var(--primary); font-weight: 700; }
+    .cal-day.is-selected { background: var(--primary); color: #fff; font-weight: 700; }
+    .cal-day .dot { width: 5px; height: 5px; border-radius: 999px; background: var(--primary); margin-block-start: 2px; }
+    .cal-day.is-past .dot { background: #94a3b8; }
+    .cal-day.is-selected .dot { background: #fff; }
+
+    .quick-jumps {
+      margin-block-start: 0.85rem;
+      padding-block-start: 0.75rem;
+      border-block-start: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .demo-chip {
+      min-height: 29px;
+      padding: 0.18rem 0.55rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text);
+      font-size: 0.77rem;
+      cursor: pointer;
+    }
+    .demo-chip:hover { border-color: var(--primary); color: var(--primary); }
+
+    /* Right Panel */
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-block-end: 0.9rem;
+    }
+    .panel-header h1 { margin: 0; font-size: 1.2rem; }
+    .subline { margin: 0.15rem 0 0; font-size: 0.85rem; color: var(--text-muted); }
+
+    .banner {
+      padding: 0.65rem 0.9rem;
+      border-radius: var(--radius-sm);
+      margin-block-end: 0.9rem;
+      font-size: 0.88rem;
+      border: 1px solid var(--border);
+    }
+    .banner-past { background: var(--past-bg); color: var(--past-text); border-color: #cbd5e1; }
+    .banner-success { background: var(--success-soft); color: var(--success); border-color: #6ee7b7; }
+    .banner-conflict { background: var(--warn-soft); color: #78350f; border-color: var(--warn-border); }
+    .banner-error { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+
+    /* HORIZONTAL TIMELINE SLIDER BAR (Matches user's sketch!) */
+    .timeline-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      padding: 0.95rem 1rem 0.85rem;
+      margin-block-end: 1.15rem;
+    }
+
+    .timeline-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-block-end: 0.65rem;
+    }
+
+    .timeline-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.9rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .swatch {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      margin-inline-end: 0.3rem;
+      vertical-align: -2px;
+    }
+    .swatch-open { background: #fff; border: 1.5px dashed var(--primary-border); }
+    .swatch-booked { background: var(--booked-bg); border: 1.5px solid var(--booked-border); }
+    .swatch-past {
+      background: repeating-linear-gradient(-45deg, #e2e8f0, #e2e8f0 4px, #f1f5f9 4px, #f1f5f9 8px);
+      border: 1px solid #cbd5e1;
+    }
+
+    .zoom-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      overflow: hidden;
+      background: var(--surface);
+    }
+    .zoom-btn {
+      border: none;
+      background: transparent;
+      padding: 0.28rem 0.65rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text-muted);
+    }
+    .zoom-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .timeline-viewport {
+      overflow-x: auto;
+      overflow-y: hidden;
+      border-radius: 8px;
+      padding-block-end: 0.45rem;
+      scrollbar-width: thin;
+      user-select: none;
+    }
+
+    .timeline-canvas {
+      position: relative;
+      /* width dynamically set by zoom mode (e.g., 2160px for spacious 30m labels, or 100% fit) */
+    }
+
+    /* Top Time Ruler: 00:00, 00:30, 01:00, 01:30, 02:00... */
+    .timeline-ruler {
+      position: relative;
+      height: 24px;
+      margin-block-end: 4px;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .ruler-tick {
+      position: absolute;
+      top: 0;
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+    .ruler-tick.is-start { transform: translateX(0); }
+    .ruler-tick.is-end { transform: translateX(-100%); }
+    .ruler-tick.is-half { font-weight: 500; font-size: 0.7rem; color: #64748b; }
+
+    /* Main Horizontal Bar */
+    .timeline-bar {
+      position: relative;
+      height: 76px;
+      background: var(--surface);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 8px;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+
+    /* Subtle 30m vertical gridlines */
+    .grid-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: #e2e8f0;
+      pointer-events: none;
+    }
+    .grid-line.is-hour { background: #cbd5e1; }
+
+    /* Now Indicator Line */
+    .now-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #dc2626;
+      z-index: 6;
+      pointer-events: none;
+    }
+    .now-tag {
+      position: absolute;
+      top: 2px;
+      left: 4px;
+      font-size: 0.65rem;
+      font-weight: 800;
+      color: #fff;
+      background: #dc2626;
+      padding: 1px 4px;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+
+    /* Elapsed Past Band */
+    .bar-past {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: repeating-linear-gradient(-45deg, #e2e8f0, #e2e8f0 6px, #f1f5f9 6px, #f1f5f9 12px);
+      border-inline-end: 1px solid #cbd5e1;
+      z-index: 2;
+      cursor: not-allowed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #64748b;
+      font-size: 0.78rem;
+      font-weight: 600;
+      overflow: hidden;
+    }
+
+    /* Open Bookable Overlay Zone (Click or Drag to Book!) */
+    .bar-open {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary);
+      font-size: 0.8rem;
+      font-weight: 700;
+      background: transparent;
+      transition: background 0.12s ease;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .bar-open:hover {
+      background: rgba(29, 78, 216, 0.08);
+    }
+    .bar-open-pill {
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      border: 1px dashed var(--primary-border);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--primary);
+      pointer-events: none;
+      font-size: 0.76rem;
+    }
+
+    /* Drag Selection Preview */
+    .bar-drag-preview {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      background: rgba(29, 78, 216, 0.22);
+      border: 2px solid var(--primary);
+      border-radius: 6px;
+      z-index: 7;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary-hover);
+      font-size: 0.76rem;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    /* Booked Block on the Bar */
+    .bar-booked {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      background: var(--booked-bg);
+      border: 2px solid var(--booked-border);
+      border-radius: 6px;
+      z-index: 5;
+      color: var(--booked-text);
+      padding: 0.25rem 0.5rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+      cursor: pointer;
+      text-align: start;
+      transition: filter 0.12s ease;
+    }
+    .bar-booked:hover { filter: brightness(0.96); }
+    .bar-booked.is-inprogress {
+      background: var(--inprog-bg);
+      border-color: var(--inprog-border);
+      color: var(--inprog-text);
+    }
+    .bar-booked.is-past {
+      background: #cbd5e1;
+      border-color: #64748b;
+      color: #334155;
+      cursor: default;
+    }
+    .bar-booked .b-label {
+      font-weight: 800;
+      font-size: 0.84rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bar-booked .b-sub {
+      font-size: 0.72rem;
+      opacity: 0.88;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Bottom Horizontal Slide Scrubber (<------------------>) */
+    .slider-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-block-start: 0.6rem;
+    }
+
+    .scrubber {
+      flex: 1;
+      accent-color: var(--primary);
+      cursor: pointer;
+      height: 6px;
+    }
+
+    .hover-readout {
+      margin-block-start: 0.45rem;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    /* Compact Booked-Only List Below Slider */
+    .booked-list-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-block-end: 0.55rem;
+    }
+    .booked-list-head h2 { margin: 0; font-size: 0.96rem; }
+
+    .booked-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      padding: 0.6rem 0.8rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      margin-block-end: 0.45rem;
+      font-size: 0.9rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .badge-booked { background: var(--booked-bg); color: var(--booked-text); }
+    .badge-inprogress { background: var(--inprog-bg); color: var(--inprog-text); }
+    .badge-past { background: var(--past-bg); color: var(--past-text); }
+    .badge-multiday { background: #f3e8ff; color: #6b21a8; }
+
+    .hint { font-size: 0.8rem; color: var(--text-muted); }
+
+    /* Native Modal Dialogs (Compact Unified Calendar + Time Box from v2) */
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-lg);
+      padding: 0;
+      width: min(460px, calc(100vw - 2rem));
+      background: var(--surface);
+      color: var(--text);
+    }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.9rem 1.15rem;
+      border-block-end: 1px solid var(--border);
+    }
+    .dialog-head h1 { margin: 0; font-size: 1.08rem; }
+    .dialog-body { padding: 1rem 1.15rem; }
+    .form-field { display: flex; flex-direction: column; gap: 0.25rem; margin-block-end: 0.85rem; }
+    .form-field label { font-size: 0.84rem; font-weight: 600; }
+
+    .unified-dt-box {
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .unified-dt-cal {
+      padding: 0.6rem 0.75rem 0.65rem;
+      border-block-end: 1px solid var(--border);
+      max-width: 280px;
+      margin: 0 auto;
+    }
+    .unified-dt-cal-head { display: flex; align-items: center; justify-content: space-between; margin-block-end: 0.35rem; }
+    .unified-dt-cal-head strong { font-size: 0.85rem; }
+    .mini-icon-btn {
+      width: 26px; height: 26px; border-radius: 5px; border: 1px solid var(--border);
+      background: var(--surface); cursor: pointer; font-size: 0.85rem; font-weight: 700; display: grid; place-items: center;
+    }
+    .modal-weekdays, .modal-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+    .modal-weekdays { font-size: 0.68rem; font-weight: 700; color: var(--text-muted); margin-block-end: 2px; }
+    .modal-cal-day {
+      height: 26px; border-radius: 5px; border: 1px solid transparent; background: transparent;
+      color: var(--text); cursor: pointer; font-size: 0.78rem; font-weight: 500; padding: 0;
+    }
+    .modal-cal-day:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--border); }
+    .modal-cal-day:disabled { color: #cbd5e1; cursor: not-allowed; }
+    .modal-cal-day.is-range-start, .modal-cal-day.is-range-end { background: var(--primary); color: #fff; font-weight: 700; }
+    .modal-cal-day.is-in-range { background: var(--primary-soft); color: var(--primary); font-weight: 600; border-radius: 0; }
+    .unified-dt-times { padding: 0.7rem 0.85rem; background: var(--surface-subtle); }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
+    .dt-summary-bar {
+      margin-block-start: 0.55rem; padding: 0.4rem 0.65rem; border-radius: 6px;
+      background: var(--primary-soft); color: var(--primary); font-size: 0.8rem; font-weight: 600;
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem;
+    }
+    .demo-bar {
+      margin-block-start: 0.65rem; padding: 0.5rem 0.7rem; border-radius: 6px; background: #f1f5f9;
+      font-size: 0.78rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+    }
+    .dialog-actions {
+      display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.6rem;
+      padding: 0.85rem 1.15rem; border-block-start: 1px solid var(--border); background: var(--surface-subtle);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-user">
+      <div class="avatar" id="userAvatar" aria-hidden="true">A</div>
+      <div class="user-meta">
+        <span class="eyebrow">Acting As</span>
+        <span class="active-name" id="activeUserName">Alice</span>
+      </div>
+      <span class="utc-pill">UTC · Today: 2026-12-17 14:00Z</span>
+    </div>
+
+    <div class="header-controls">
+      <div class="control-group">
+        <label for="userSelect">Users</label>
+        <select id="userSelect" name="userSelect"></select>
+      </div>
+      <div class="control-group">
+        <label for="roomFilter">Room</label>
+        <select id="roomFilter" name="roomFilter"></select>
+      </div>
+      <label class="toggle-pill">
+        <input type="checkbox" id="myBookingsOnly">
+        <span>My Bookings only</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="shell">
+    <aside class="panel" id="calendarMount" aria-label="UTC Calendar"></aside>
+    <section class="panel" id="dayMount" aria-label="Horizontal Day Timeline"></section>
+  </main>
+
+  <!-- Create Booking Modal -->
+  <dialog id="createDialog" closedby="any" aria-labelledby="createDialogTitle">
+    <div class="dialog-head">
+      <h1 id="createDialogTitle">Create New Booking (UTC)</h1>
+      <button type="button" class="icon-btn" id="closeCreateBtn" aria-label="Close modal">✕</button>
+    </div>
+    <form id="createForm" novalidate>
+      <div class="dialog-body">
+        <div id="createAlert" role="alert" aria-live="assertive"></div>
+        <div class="form-field">
+          <label for="modalRoom">Room <span aria-hidden="true">*</span></label>
+          <select id="modalRoom" name="roomId" required autofocus></select>
+          <span class="hint">Booking as <strong id="modalActorName">Alice</strong></span>
+        </div>
+
+        <div class="form-field" style="margin-block-end:0.35rem;">
+          <label id="dtBoxLabel">Date &amp; Time (UTC) <span aria-hidden="true">*</span></label>
+          <div class="unified-dt-box" role="group" aria-labelledby="dtBoxLabel">
+            <div class="unified-dt-cal">
+              <div class="unified-dt-cal-head">
+                <strong id="modalCalMonthLabel">Dec 2026</strong>
+                <div class="cal-nav">
+                  <button type="button" class="mini-icon-btn" id="modalPrevMonth" aria-label="Previous month">‹</button>
+                  <button type="button" class="mini-icon-btn" id="modalNextMonth" aria-label="Next month">›</button>
+                </div>
+              </div>
+              <div class="modal-weekdays">
+                <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+              </div>
+              <div class="modal-cal-grid" id="modalCalGrid"></div>
+            </div>
+            <div class="unified-dt-times">
+              <div class="two-col">
+                <div class="form-field" style="margin-block-end:0;">
+                  <label for="startTime">Start Time (UTC)</label>
+                  <select id="startTime" name="startTime" required></select>
+                </div>
+                <div class="form-field" style="margin-block-end:0;">
+                  <label for="endTime">End Time (UTC)</label>
+                  <select id="endTime" name="endTime" required></select>
+                </div>
+              </div>
+              <div class="dt-summary-bar" id="dtSummaryBar"></div>
+            </div>
+          </div>
+          <span class="hint">Click 1 day for single-day or click a second later day for multi-day (max 14 days). Past &amp; &gt;90d disabled.</span>
+        </div>
+
+        <div class="demo-bar">
+          <strong>Test helpers:</strong>
+          <button type="button" class="demo-chip" id="fillConflictBtn">Fill 409 Overlap</button>
+          <label style="display:inline-flex;align-items:center;gap:0.3rem;cursor:pointer;">
+            <input type="checkbox" id="simulateOutage"> Simulate 503
+          </label>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" id="cancelCreateBtn">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="submitCreateBtn">Confirm Booking</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Cancel Confirmation Dialog -->
+  <dialog id="cancelDialog" closedby="any" aria-labelledby="cancelDialogTitle">
+    <div class="dialog-head">
+      <h1 id="cancelDialogTitle">Cancel Booking</h1>
+      <button type="button" class="icon-btn" id="closeCancelBtn" aria-label="Close cancel dialog">✕</button>
+    </div>
+    <div class="dialog-body" id="cancelDialogBody"></div>
+    <div class="dialog-actions" id="cancelDialogActions"></div>
+  </dialog>
+
+  <script>
+    const TODAY_UTC = "2026-12-17";
+    const NOW_UTC = "2026-12-17T14:00:00Z";
+    const NOW_MIN = 14 * 60;
+    const MAX_BOOK_DATE = "2027-03-17";
+
+    const ROOMS = [
+      { roomId: "10000000-0000-0000-0000-000000000001", roomName: "Iron Man" },
+      { roomId: "10000000-0000-0000-0000-000000000002", roomName: "Batman" },
+      { roomId: "10000000-0000-0000-0000-000000000003", roomName: "Superman" },
+      { roomId: "10000000-0000-0000-0000-000000000004", roomName: "Wonder Woman" },
+      { roomId: "10000000-0000-0000-0000-000000000005", roomName: "Spider-Man" }
+    ];
+
+    const USERS = [
+      "Alice","Bob","Carol","David","Emma","Frank","Grace","Henry",
+      "Ivy","Jack","Karen","Liam","Maya","Noah","Olivia"
+    ];
+
+    let bookings = [
+      {
+        bookingId: "b-past-1", roomName: "Iron Man", bookedByUserName: "Alice",
+        startUtc: "2026-12-10T09:00:00Z", endUtc: "2026-12-10T11:30:00Z", status: "Past",
+        slots: [{ slotId: "s-1", dateUtc: "2026-12-10", startUtc: "2026-12-10T09:00:00Z", endUtc: "2026-12-10T11:30:00Z", status: "Past" }]
+      },
+      {
+        bookingId: "b-today-im-1", roomName: "Iron Man", bookedByUserName: "Alice",
+        startUtc: "2026-12-17T16:00:00Z", endUtc: "2026-12-17T17:30:00Z", status: "Upcoming",
+        slots: [{ slotId: "s-8", dateUtc: "2026-12-17", startUtc: "2026-12-17T16:00:00Z", endUtc: "2026-12-17T17:30:00Z", status: "Upcoming" }]
+      },
+      {
+        bookingId: "b-today-im-2", roomName: "Iron Man", bookedByUserName: "Frank",
+        startUtc: "2026-12-17T19:00:00Z", endUtc: "2026-12-17T20:30:00Z", status: "Upcoming",
+        slots: [{ slotId: "s-8b", dateUtc: "2026-12-17", startUtc: "2026-12-17T19:00:00Z", endUtc: "2026-12-17T20:30:00Z", status: "Upcoming" }]
+      },
+      {
+        bookingId: "b-sketch-demo", roomName: "Batman", bookedByUserName: "Bob",
+        startUtc: "2026-12-18T01:30:00Z", endUtc: "2026-12-18T02:30:00Z", status: "Upcoming",
+        slots: [{ slotId: "s-sketch", dateUtc: "2026-12-18", startUtc: "2026-12-18T01:30:00Z", endUtc: "2026-12-18T02:30:00Z", status: "Upcoming" }]
+      },
+      {
+        bookingId: "b-inprog-ww", roomName: "Wonder Woman", bookedByUserName: "David",
+        startUtc: "2026-12-16T10:00:00Z", endUtc: "2026-12-19T14:00:00Z", status: "InProgress",
+        slots: [
+          { slotId: "s-4", dateUtc: "2026-12-16", startUtc: "2026-12-16T10:00:00Z", endUtc: "2026-12-17T00:00:00Z", status: "Past" },
+          { slotId: "s-5", dateUtc: "2026-12-17", startUtc: "2026-12-17T00:00:00Z", endUtc: "2026-12-18T00:00:00Z", status: "InProgress" },
+          { slotId: "s-6", dateUtc: "2026-12-18", startUtc: "2026-12-18T00:00:00Z", endUtc: "2026-12-19T00:00:00Z", status: "Upcoming" },
+          { slotId: "s-7", dateUtc: "2026-12-19", startUtc: "2026-12-19T00:00:00Z", endUtc: "2026-12-19T14:00:00Z", status: "Upcoming" }
+        ]
+      },
+      {
+        bookingId: "b-up-fullday", roomName: "Iron Man", bookedByUserName: "Emma",
+        startUtc: "2026-12-27T09:00:00Z", endUtc: "2026-12-27T17:00:00Z", status: "Upcoming",
+        slots: [{ slotId: "s-10", dateUtc: "2026-12-27", startUtc: "2026-12-27T09:00:00Z", endUtc: "2026-12-27T17:00:00Z", status: "Upcoming" }]
+      },
+      {
+        bookingId: "b-up-midnight", roomName: "Spider-Man", bookedByUserName: "Grace",
+        startUtc: "2026-12-29T23:00:00Z", endUtc: "2026-12-30T01:30:00Z", status: "Upcoming",
+        slots: [
+          { slotId: "s-11", dateUtc: "2026-12-29", startUtc: "2026-12-29T23:00:00Z", endUtc: "2026-12-30T00:00:00Z", status: "Upcoming" },
+          { slotId: "s-12", dateUtc: "2026-12-30", startUtc: "2026-12-30T00:00:00Z", endUtc: "2026-12-30T01:30:00Z", status: "Upcoming" }
+        ]
+      }
+    ];
+
+    const state = {
+      activeUser: "Alice",
+      roomFilter: "Iron Man",
+      myBookingsOnly: false,
+      selectedDate: TODAY_UTC,
+      calYear: 2026,
+      calMonth: 11,
+      zoomMode: "scroll", // "scroll" (2400px spacious 30m ruler) or "fit" (100% 24h overview)
+      scrollRatio: 0.55,  // start focused around 14:00Z for Today
+      toast: ""
+    };
+
+    const userSelect = document.getElementById("userSelect");
+    const roomFilter = document.getElementById("roomFilter");
+    const modalRoom = document.getElementById("modalRoom");
+    const startTimeSel = document.getElementById("startTime");
+    const endTimeSel = document.getElementById("endTime");
+
+    USERS.forEach(name => userSelect.add(new Option(name, name)));
+    ROOMS.forEach(r => {
+      roomFilter.add(new Option(r.roomName, r.roomName));
+      modalRoom.add(new Option(r.roomName, r.roomName));
+    });
+    roomFilter.value = state.roomFilter;
+
+    for (let h = 0; h < 24; h++) {
+      for (const m of [0, 15, 30, 45]) {
+        const val = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+        startTimeSel.add(new Option(`${val} UTC`, val));
+        endTimeSel.add(new Option(`${val} UTC`, val));
+      }
+    }
+    endTimeSel.add(new Option("24:00 UTC (Next Day 00:00)", "24:00"));
+
+    function toMinutes(iso, dateStr) {
+      if (iso.slice(0, 10) > dateStr) return 1440;
+      return Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+    }
+
+    function minsToHm(mins) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    }
+
+    function nextDayStr(dateStr) {
+      const d = new Date(`${dateStr}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + 1);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function dateHasBookings(dateStr) {
+      return bookings.some(b => b.roomName === state.roomFilter && b.slots.some(s => s.dateUtc === dateStr && s.status !== "Cancelled"));
+    }
+
+    function getSlotsForRoomAndDate(roomName, dateStr) {
+      const rows = [];
+      for (const b of bookings) {
+        if (b.roomName !== roomName) continue;
+        if (state.myBookingsOnly && b.bookedByUserName !== state.activeUser) continue;
+        const activeSlots = b.slots.filter(s => s.status !== "Cancelled");
+        activeSlots.forEach((s, idx) => {
+          if (s.dateUtc === dateStr) {
+            rows.push({
+              booking: b,
+              slot: s,
+              startMin: toMinutes(s.startUtc, dateStr),
+              endMin: toMinutes(s.endUtc, dateStr),
+              slotIndex: idx + 1,
+              totalSlots: activeSlots.length
+            });
+          }
+        });
+      }
+      rows.sort((a, b) => a.startMin - b.startMin);
+      return rows;
+    }
+
+    function buildOpenGaps(roomName, dateStr, blockedSlots) {
+      const isPastDay = dateStr < TODAY_UTC;
+      if (isPastDay) return [];
+      const minStart = dateStr === TODAY_UTC ? NOW_MIN : 0;
+      const gaps = [];
+      let cursor = minStart;
+      for (const s of blockedSlots) {
+        if (s.endMin <= minStart) continue;
+        if (s.startMin > cursor) gaps.push({ startMin: cursor, endMin: s.startMin });
+        cursor = Math.max(cursor, s.endMin);
+      }
+      if (cursor < 1440) gaps.push({ startMin: cursor, endMin: 1440 });
+      return gaps;
+    }
+
+    function renderCalendar() {
+      const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+      const firstDay = new Date(Date.UTC(state.calYear, state.calMonth, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(state.calYear, state.calMonth + 1, 0)).getUTCDate();
+
+      let cells = "";
+      for (let i = 0; i < firstDay; i++) cells += `<div></div>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const ds = `${state.calYear}-${String(state.calMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const cls = ["cal-day"];
+        if (ds < TODAY_UTC) cls.push("is-past");
+        if (ds === TODAY_UTC) cls.push("is-today");
+        if (ds === state.selectedDate) cls.push("is-selected");
+        const dot = dateHasBookings(ds) ? `<span class="dot" aria-hidden="true"></span>` : "";
+        cells += `<button type="button" class="${cls.join(" ")}" data-date="${ds}" aria-pressed="${ds === state.selectedDate}">${d}${dot}</button>`;
+      }
+
+      const mount = document.getElementById("calendarMount");
+      mount.innerHTML = `
+        <div class="cal-header">
+          <h2>${monthNames[state.calMonth]} ${state.calYear}</h2>
+          <div class="cal-nav">
+            <button type="button" class="icon-btn" id="prevMonth" aria-label="Previous month">‹</button>
+            <button type="button" class="icon-btn" id="nextMonth" aria-label="Next month">›</button>
+          </div>
+        </div>
+        <div class="cal-weekdays">
+          <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+        </div>
+        <div class="cal-grid">${cells}</div>
+        <div class="quick-jumps">
+          <button type="button" class="demo-chip" data-jump="2026-12-18" data-room="Batman" data-scroll="0">Dec 18 Batman (01:30–02:30)</button>
+          <button type="button" class="demo-chip" data-jump="2026-12-17" data-room="Iron Man" data-scroll="0.58">Dec 17 Iron Man (Today)</button>
+          <button type="button" class="demo-chip" data-jump="2026-12-27" data-room="Iron Man" data-scroll="0.35">Dec 27 Full Day</button>
+          <button type="button" class="demo-chip" data-jump="2026-12-29" data-room="Spider-Man" data-scroll="0.88">Dec 29 Midnight</button>
+          <button type="button" class="demo-chip" data-jump="2026-12-10" data-room="Iron Man" data-scroll="0.3">Dec 10 Past</button>
+        </div>
+      `;
+
+      mount.querySelectorAll("[data-date]").forEach(btn => btn.addEventListener("click", () => {
+        state.selectedDate = btn.dataset.date;
+        state.scrollRatio = state.selectedDate === TODAY_UTC ? 0.58 : 0.3;
+        state.toast = "";
+        render();
+      }));
+      mount.querySelectorAll("[data-jump]").forEach(btn => btn.addEventListener("click", () => {
+        state.selectedDate = btn.dataset.jump;
+        state.roomFilter = btn.dataset.room;
+        roomFilter.value = btn.dataset.room;
+        state.calYear = Number(state.selectedDate.slice(0, 4));
+        state.calMonth = Number(state.selectedDate.slice(5, 7)) - 1;
+        state.scrollRatio = Number(btn.dataset.scroll || "0");
+        state.toast = "";
+        render();
+      }));
+      document.getElementById("prevMonth").addEventListener("click", () => { state.calMonth--; if (state.calMonth < 0) { state.calMonth = 11; state.calYear--; } render(); });
+      document.getElementById("nextMonth").addEventListener("click", () => { state.calMonth++; if (state.calMonth > 11) { state.calMonth = 0; state.calYear++; } render(); });
+    }
+
+    function renderDayView() {
+      const mount = document.getElementById("dayMount");
+      const slots = getSlotsForRoomAndDate(state.roomFilter, state.selectedDate);
+      const gaps = buildOpenGaps(state.roomFilter, state.selectedDate, slots);
+      const isPastDay = state.selectedDate < TODAY_UTC;
+      const isToday = state.selectedDate === TODAY_UTC;
+      const canvasWidth = state.zoomMode === "scroll" ? "2400px" : "100%";
+
+      // Ruler ticks: every 30m in scroll mode, every 2h in fit mode
+      let rulerHtml = "";
+      let gridHtml = "";
+      const stepMins = state.zoomMode === "scroll" ? 30 : 120;
+      for (let m = 0; m <= 1440; m += stepMins) {
+        const pct = (m / 1440) * 100;
+        const isHalf = m % 60 !== 0;
+        const posCls = m === 0 ? "is-start" : (m === 1440 ? "is-end" : "");
+        rulerHtml += `<span class="ruler-tick ${isHalf ? "is-half" : ""} ${posCls}" style="left:${pct}%">${minsToHm(m)}</span>`;
+        if (m > 0 && m < 1440) {
+          gridHtml += `<div class="grid-line ${isHalf ? "" : "is-hour"}" style="left:${pct}%"></div>`;
+        }
+      }
+
+      // Past elapsed overlay
+      let pastOverlayHtml = "";
+      if (isPastDay) {
+        pastOverlayHtml = `<div class="bar-past" style="left:0%;width:100%;">Past UTC date (read-only)</div>`;
+      } else if (isToday) {
+        const pct = (NOW_MIN / 1440) * 100;
+        pastOverlayHtml = `
+          <div class="bar-past" style="left:0%;width:${pct}%;">Elapsed (00:00–14:00 UTC)</div>
+          <div class="now-line" style="left:${pct}%"><span class="now-tag">NOW 14:00Z</span></div>
+        `;
+      }
+
+      // Open bookable zones
+      const openHtml = gaps.map(g => {
+        const left = (g.startMin / 1440) * 100;
+        const width = ((g.endMin - g.startMin) / 1440) * 100;
+        const label = g.endMin - g.startMin >= 90 ? `+ Book (${minsToHm(g.startMin)}–${minsToHm(g.endMin)})` : "+ Book";
+        return `
+          <div class="bar-open" style="left:${left}%;width:${width}%;" data-gap-start="${g.startMin}" data-gap-end="${g.endMin}">
+            <span class="bar-open-pill">${label}</span>
+          </div>
+        `;
+      }).join("");
+
+      // Booked solid blocks on the bar
+      const bookedHtml = slots.map(s => {
+        const left = (s.startMin / 1440) * 100;
+        const width = ((s.endMin - s.startMin) / 1440) * 100;
+        const cls = s.slot.status === "InProgress" ? "is-inprogress" : (s.slot.status === "Past" ? "is-past" : "");
+        const canCancel = s.slot.status === "Upcoming" && s.slot.startUtc > NOW_UTC;
+        return `
+          <button type="button" class="bar-booked ${cls}" style="left:${left}%;width:${width}%;"
+            title="Booked by ${s.booking.bookedByUserName} (${minsToHm(s.startMin)}–${minsToHm(s.endMin)} UTC)${canCancel ? " — click to cancel" : ""}"
+            ${canCancel ? `data-cancel-booking="${s.booking.bookingId}" data-cancel-slot="${s.slot.slotId}"` : "disabled"}>
+            <span class="b-label">Booked · ${s.booking.bookedByUserName}</span>
+            <span class="b-sub">${minsToHm(s.startMin)}–${minsToHm(s.endMin)} UTC</span>
+          </button>
+        `;
+      }).join("");
+
+      const toastHtml = state.toast ? `<div class="banner banner-success" role="status">${state.toast}</div>` : "";
+      const pastBanner = isPastDay ? `<div class="banner banner-past">Viewing past bookings for <strong>${state.selectedDate} (UTC)</strong> — read-only.</div>` : "";
+
+      const bookedListHtml = slots.length === 0
+        ? `<p class="hint" style="margin:0.25rem 0 0;">No bookings yet on ${state.selectedDate} (UTC) — click or drag anywhere on the bar above to book.</p>`
+        : slots.map(s => {
+            const canCancel = s.slot.status === "Upcoming" && s.slot.startUtc > NOW_UTC;
+            const badgeCls = s.slot.status === "InProgress" ? "badge-inprogress" : (s.slot.status === "Past" ? "badge-past" : "badge-booked");
+            return `
+              <div class="booked-row">
+                <div>
+                  <strong>${minsToHm(s.startMin)} – ${minsToHm(s.endMin)} UTC</strong>
+                  · ${s.booking.bookedByUserName}
+                  <span class="badge ${badgeCls}">${s.slot.status === "Upcoming" ? "Booked" : s.slot.status}</span>
+                  ${s.totalSlots > 1 ? `<span class="badge badge-multiday">Day ${s.slotIndex}/${s.totalSlots}</span>` : ""}
+                </div>
+                ${canCancel
+                  ? `<button type="button" class="btn btn-danger-outline" data-cancel-booking="${s.booking.bookingId}" data-cancel-slot="${s.slot.slotId}">Cancel</button>`
+                  : `<span class="hint">${s.slot.status === "Past" ? "Read-only" : "Started (locked)"}</span>`}
+              </div>
+            `;
+          }).join("");
+
+      mount.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <h1>${state.roomFilter} — ${state.selectedDate} (UTC)</h1>
+            <p class="subline">Slide across the 24-hour UTC bar · Click or drag any open space to create a booking</p>
+          </div>
+          <button type="button" class="btn btn-primary" data-open-create>+ Create New Booking</button>
+        </div>
+
+        ${toastHtml}
+        ${pastBanner}
+
+        <div class="timeline-card">
+          <div class="timeline-toolbar">
+            <div class="timeline-legend">
+              <span><span class="swatch swatch-open"></span>Open (click or drag to book)</span>
+              <span><span class="swatch swatch-booked"></span>Booked (blocked)</span>
+              <span><span class="swatch swatch-past"></span>Past (locked)</span>
+            </div>
+            <div class="zoom-group" role="group" aria-label="Timeline zoom">
+              <button type="button" class="zoom-btn ${state.zoomMode === "scroll" ? "active" : ""}" data-zoom="scroll">30m Slider</button>
+              <button type="button" class="zoom-btn ${state.zoomMode === "fit" ? "active" : ""}" data-zoom="fit">Fit 24h</button>
+            </div>
+          </div>
+
+          <div class="timeline-viewport" id="timelineViewport">
+            <div class="timeline-canvas" style="width:${canvasWidth};">
+              <div class="timeline-ruler">${rulerHtml}</div>
+              <div class="timeline-bar" id="timelineBar">
+                ${gridHtml}
+                ${pastOverlayHtml}
+                ${openHtml}
+                ${bookedHtml}
+                <div class="bar-drag-preview" id="dragPreview" hidden></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="slider-controls" ${state.zoomMode === "fit" ? "hidden" : ""}>
+            <button type="button" class="icon-btn" id="slideLeft" aria-label="Slide timeline left">‹</button>
+            <input type="range" class="scrubber" id="timelineScrubber" min="0" max="1000" value="0" aria-label="Slide timeline across 24 hours">
+            <button type="button" class="icon-btn" id="slideRight" aria-label="Slide timeline right">›</button>
+          </div>
+
+          <div class="hover-readout">
+            <span id="hoverReadout">Tip: Click an open stretch for a 1-hour booking, or drag across open space for a custom 15-min range.</span>
+            <span id="windowReadout"></span>
+          </div>
+        </div>
+
+        <div class="booked-list-head">
+          <h2>Booked Slots (${slots.length})</h2>
+        </div>
+        ${bookedListHtml}
+      `;
+
+      // Wire zoom toggle
+      mount.querySelectorAll("[data-zoom]").forEach(btn => btn.addEventListener("click", () => {
+        state.zoomMode = btn.dataset.zoom;
+        render();
+      }));
+
+      // Wire horizontal scroll + scrubber sync
+      const viewport = document.getElementById("timelineViewport");
+      const scrubber = document.getElementById("timelineScrubber");
+      const windowReadout = document.getElementById("windowReadout");
+
+      function updateWindowReadout() {
+        const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+        if (maxScroll === 0) {
+          windowReadout.textContent = "Viewing 00:00 – 24:00 UTC";
+          return;
+        }
+        const ratio = viewport.scrollLeft / maxScroll;
+        state.scrollRatio = ratio;
+        if (scrubber) scrubber.value = Math.round(ratio * 1000);
+        const startM = Math.round((viewport.scrollLeft / viewport.scrollWidth) * 1440 / 15) * 15;
+        const endM = Math.min(1440, Math.round(((viewport.scrollLeft + viewport.clientWidth) / viewport.scrollWidth) * 1440 / 15) * 15);
+        windowReadout.textContent = `Viewing ${minsToHm(startM)} – ${minsToHm(endM)} UTC`;
+      }
+
+      if (state.zoomMode === "scroll") {
+        requestAnimationFrame(() => {
+          const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+          viewport.scrollLeft = Math.round(state.scrollRatio * maxScroll);
+          updateWindowReadout();
+        });
+        viewport.addEventListener("scroll", updateWindowReadout);
+        if (scrubber) {
+          scrubber.addEventListener("input", () => {
+            const maxScroll = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+            viewport.scrollLeft = (Number(scrubber.value) / 1000) * maxScroll;
+          });
+        }
+        document.getElementById("slideLeft").addEventListener("click", () => viewport.scrollBy({ left: -260, behavior: "smooth" }));
+        document.getElementById("slideRight").addEventListener("click", () => viewport.scrollBy({ left: 260, behavior: "smooth" }));
+      } else {
+        windowReadout.textContent = "Viewing 00:00 – 24:00 UTC";
+      }
+
+      // Wire interactive click & drag-to-select on open stretches
+      const bar = document.getElementById("timelineBar");
+      const dragPreview = document.getElementById("dragPreview");
+      const hoverReadout = document.getElementById("hoverReadout");
+
+      function clientXToSnapMin(clientX) {
+        const rect = bar.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        return Math.floor((ratio * 1440) / 15) * 15;
+      }
+
+      function findGapContaining(min) {
+        return gaps.find(g => min >= g.startMin && min < g.endMin) || null;
+      }
+
+      let dragGap = null;
+      let dragAnchor = null;
+      let dragEnd = null;
+
+      bar.addEventListener("pointermove", (e) => {
+        const m = clientXToSnapMin(e.clientX);
+        if (dragGap) {
+          const clamped = Math.max(dragGap.startMin, Math.min(dragGap.endMin, m + 15));
+          const s = Math.min(dragAnchor, clamped - 15);
+          const en = Math.max(dragAnchor + 15, clamped);
+          const safeStart = Math.max(dragGap.startMin, s);
+          const safeEnd = Math.min(dragGap.endMin, en);
+          dragEnd = { startMin: safeStart, endMin: safeEnd };
+          dragPreview.hidden = false;
+          dragPreview.style.left = `${(safeStart / 1440) * 100}%`;
+          dragPreview.style.width = `${((safeEnd - safeStart) / 1440) * 100}%`;
+          dragPreview.textContent = `${minsToHm(safeStart)}–${minsToHm(safeEnd)} UTC`;
+          hoverReadout.textContent = `Release to book ${state.roomFilter}: ${minsToHm(safeStart)} – ${minsToHm(safeEnd)} UTC`;
+        } else {
+          const g = findGapContaining(m);
+          if (g) {
+            hoverReadout.textContent = `Open at ${minsToHm(m)} UTC — click or drag to book inside ${minsToHm(g.startMin)}–${minsToHm(g.endMin)} UTC`;
+          }
+        }
+      });
+
+      bar.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".bar-booked") || e.target.closest(".bar-past")) return;
+        const m = clientXToSnapMin(e.clientX);
+        const g = findGapContaining(m);
+        if (!g) return;
+        dragGap = g;
+        dragAnchor = m;
+        const defaultEnd = Math.min(g.endMin, m + 60);
+        dragEnd = { startMin: m, endMin: Math.max(m + 15, defaultEnd) };
+        dragPreview.hidden = false;
+        dragPreview.style.left = `${(dragEnd.startMin / 1440) * 100}%`;
+        dragPreview.style.width = `${((dragEnd.endMin - dragEnd.startMin) / 1440) * 100}%`;
+        dragPreview.textContent = `${minsToHm(dragEnd.startMin)}–${minsToHm(dragEnd.endMin)} UTC`;
+        bar.setPointerCapture(e.pointerId);
+      });
+
+      bar.addEventListener("pointerup", (e) => {
+        if (!dragGap) return;
+        const chosen = dragEnd;
+        dragGap = null;
+        dragAnchor = null;
+        dragEnd = null;
+        dragPreview.hidden = true;
+        if (chosen && chosen.endMin > chosen.startMin) {
+          openCreateModal(state.roomFilter, state.selectedDate, minsToHm(chosen.startMin), minsToHm(chosen.endMin));
+        }
+      });
+
+      mount.querySelectorAll("[data-open-create]").forEach(btn => btn.addEventListener("click", () => {
+        openCreateModal(state.roomFilter);
+      }));
+      mount.querySelectorAll("[data-cancel-booking]").forEach(btn => btn.addEventListener("click", () => {
+        openCancelModal(btn.dataset.cancelBooking, btn.dataset.cancelSlot);
+      }));
+    }
+
+    function render() {
+      document.getElementById("activeUserName").textContent = state.activeUser;
+      document.getElementById("userAvatar").textContent = state.activeUser[0];
+      document.getElementById("modalActorName").textContent = state.activeUser;
+      renderCalendar();
+      renderDayView();
+    }
+
+    // Create Modal Logic
+    const createDialog = document.getElementById("createDialog");
+    const createAlert = document.getElementById("createAlert");
+    const modalState = { calYear: 2026, calMonth: 11, startDate: TODAY_UTC, endDate: TODAY_UTC, selectingEnd: false };
+
+    function renderModalCalendar() {
+      const monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      document.getElementById("modalCalMonthLabel").textContent = `${monthNames[modalState.calMonth]} ${modalState.calYear}`;
+      const firstDay = new Date(Date.UTC(modalState.calYear, modalState.calMonth, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(modalState.calYear, modalState.calMonth + 1, 0)).getUTCDate();
+
+      let html = "";
+      for (let i = 0; i < firstDay; i++) html += `<div></div>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const ds = `${modalState.calYear}-${String(modalState.calMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const disabled = ds < TODAY_UTC || ds > MAX_BOOK_DATE;
+        const cls = ["modal-cal-day"];
+        if (ds === modalState.startDate) cls.push("is-range-start");
+        if (ds === modalState.endDate) cls.push("is-range-end");
+        if (ds > modalState.startDate && ds < modalState.endDate) cls.push("is-in-range");
+        html += `<button type="button" class="${cls.join(" ")}" data-modal-date="${ds}" ${disabled ? "disabled" : ""}>${d}</button>`;
+      }
+
+      const grid = document.getElementById("modalCalGrid");
+      grid.innerHTML = html;
+      grid.querySelectorAll("[data-modal-date]").forEach(btn => btn.addEventListener("click", () => {
+        const clicked = btn.dataset.modalDate;
+        if (!modalState.selectingEnd || clicked < modalState.startDate) {
+          modalState.startDate = clicked;
+          modalState.endDate = clicked;
+          modalState.selectingEnd = true;
+        } else {
+          modalState.endDate = clicked;
+          modalState.selectingEnd = false;
+        }
+        renderModalCalendar();
+      }));
+
+      const endDisplayDate = endTimeSel.value === "24:00" ? nextDayStr(modalState.endDate) : modalState.endDate;
+      const endDisplayTime = endTimeSel.value === "24:00" ? "00:00" : endTimeSel.value;
+      const multiLabel = modalState.startDate === modalState.endDate ? "Single day" : "Multi-day";
+      document.getElementById("dtSummaryBar").innerHTML = `<span>${modalState.startDate} ${startTimeSel.value}Z → ${endDisplayDate} ${endDisplayTime}Z</span><span>${multiLabel}</span>`;
+    }
+
+    document.getElementById("modalPrevMonth").addEventListener("click", () => { modalState.calMonth--; if (modalState.calMonth < 0) { modalState.calMonth = 11; modalState.calYear--; } renderModalCalendar(); });
+    document.getElementById("modalNextMonth").addEventListener("click", () => { modalState.calMonth++; if (modalState.calMonth > 11) { modalState.calMonth = 0; modalState.calYear++; } renderModalCalendar(); });
+    startTimeSel.addEventListener("change", renderModalCalendar);
+    endTimeSel.addEventListener("change", renderModalCalendar);
+
+    function openCreateModal(roomName, prefillDate, prefillStartHm, prefillEndHm) {
+      createAlert.innerHTML = "";
+      modalRoom.value = roomName || "Iron Man";
+      const baseDate = prefillDate || (state.selectedDate >= TODAY_UTC ? state.selectedDate : TODAY_UTC);
+      modalState.startDate = baseDate;
+      modalState.endDate = baseDate;
+      modalState.selectingEnd = false;
+      modalState.calYear = Number(baseDate.slice(0, 4));
+      modalState.calMonth = Number(baseDate.slice(5, 7)) - 1;
+      startTimeSel.value = prefillStartHm || (baseDate === TODAY_UTC ? "15:00" : "10:00");
+      endTimeSel.value = prefillEndHm || (baseDate === TODAY_UTC ? "16:00" : "11:00");
+      renderModalCalendar();
+      createDialog.showModal();
+    }
+
+    document.getElementById("closeCreateBtn").addEventListener("click", () => createDialog.close());
+    document.getElementById("cancelCreateBtn").addEventListener("click", () => createDialog.close());
+
+    document.getElementById("fillConflictBtn").addEventListener("click", () => {
+      modalRoom.value = "Iron Man";
+      modalState.startDate = "2026-12-27";
+      modalState.endDate = "2026-12-27";
+      modalState.selectingEnd = false;
+      modalState.calYear = 2026;
+      modalState.calMonth = 11;
+      startTimeSel.value = "11:00";
+      endTimeSel.value = "12:00";
+      createAlert.innerHTML = "";
+      renderModalCalendar();
+    });
+
+    document.getElementById("createForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      createAlert.innerHTML = "";
+
+      if (document.getElementById("simulateOutage").checked) {
+        createAlert.innerHTML = `<div class="banner banner-error"><strong>Service Unavailable (503):</strong> Backend unreachable. Your form values were preserved — uncheck Simulate 503 and retry.</div>`;
+        return;
+      }
+
+      const roomName = modalRoom.value;
+      const startIso = `${modalState.startDate}T${startTimeSel.value}:00Z`;
+      const endDateActual = endTimeSel.value === "24:00" ? nextDayStr(modalState.endDate) : modalState.endDate;
+      const endTimeActual = endTimeSel.value === "24:00" ? "00:00" : endTimeSel.value;
+      const endIso = `${endDateActual}T${endTimeActual}:00Z`;
+
+      if (startIso <= NOW_UTC) {
+        createAlert.innerHTML = `<div class="banner banner-error"><strong>Validation Error (400):</strong> Start time must be strictly after ${NOW_UTC}.</div>`;
+        return;
+      }
+      if (endIso <= startIso) {
+        createAlert.innerHTML = `<div class="banner banner-error"><strong>Validation Error (400):</strong> End time must be at least 15 minutes after start time.</div>`;
+        return;
+      }
+      if (Date.parse(endIso) - Date.parse(startIso) > 14 * 24 * 60 * 60 * 1000) {
+        createAlert.innerHTML = `<div class="banner banner-error"><strong>Validation Error (400):</strong> A booking cannot exceed 14 days. Create a separate booking for the remaining time.</div>`;
+        return;
+      }
+
+      const conflicts = [];
+      for (const b of bookings) {
+        if (b.roomName !== roomName) continue;
+        for (const s of b.slots) {
+          if (s.status === "Cancelled") continue;
+          if (s.startUtc < endIso && s.endUtc > startIso) conflicts.push({ startUtc: s.startUtc, endUtc: s.endUtc });
+        }
+      }
+      if (conflicts.length > 0) {
+        const list = conflicts.map(c => `<li><code>${c.startUtc}</code> → <code>${c.endUtc}</code></li>`).join("");
+        createAlert.innerHTML = `<div class="banner banner-conflict"><strong>Room Already Occupied (409 Conflict):</strong> Overlaps occupied UTC window(s):<ul style="margin:0.35rem 0 0 1.2rem;">${list}</ul></div>`;
+        return;
+      }
+
+      bookings.push({
+        bookingId: `b-new-${Date.now()}`, roomName, bookedByUserName: state.activeUser,
+        startUtc: startIso, endUtc: endIso, status: "Upcoming",
+        slots: [{ slotId: `s-${Date.now()}`, dateUtc: modalState.startDate, startUtc: startIso, endUtc: endIso, status: "Upcoming" }]
+      });
+      state.roomFilter = roomName;
+      roomFilter.value = roomName;
+      state.selectedDate = modalState.startDate;
+      state.calYear = Number(state.selectedDate.slice(0, 4));
+      state.calMonth = Number(state.selectedDate.slice(5, 7)) - 1;
+      state.toast = `Booked <strong>${roomName}</strong> (${startIso} → ${endIso}) as ${state.activeUser}.`;
+      createDialog.close();
+      render();
+    });
+
+    // Cancel Modal Logic
+    const cancelDialog = document.getElementById("cancelDialog");
+    document.getElementById("closeCancelBtn").addEventListener("click", () => cancelDialog.close());
+
+    function openCancelModal(bookingId, slotId) {
+      const booking = bookings.find(b => b.bookingId === bookingId);
+      const slot = booking.slots.find(s => s.slotId === slotId);
+      const activeCount = booking.slots.filter(s => s.status !== "Cancelled").length;
+      const isMulti = activeCount > 1;
+      const parentStarted = booking.status === "InProgress";
+
+      document.getElementById("cancelDialogBody").innerHTML = `
+        <p style="margin-top:0;"><strong>${booking.roomName}</strong> · Booked by ${booking.bookedByUserName}</p>
+        <p class="hint">Day: <code>${slot.dateUtc}</code> (${slot.startUtc.slice(11,16)}–${slot.endUtc.slice(0,10) > slot.dateUtc ? "24:00" : slot.endUtc.slice(11,16)} UTC)</p>
+        ${parentStarted ? `<div class="banner banner-past">Started booking: full cancellation is locked, but you can still cancel this unstarted future day.</div>` : ""}
+      `;
+
+      const actions = document.getElementById("cancelDialogActions");
+      actions.innerHTML = `<button type="button" class="btn btn-secondary" id="keepBookingBtn" autofocus>Keep</button>`;
+      if (isMulti) actions.innerHTML += `<button type="button" class="btn btn-danger-outline" id="cancelDayBtn">Cancel Only ${slot.dateUtc}</button>`;
+      if (!parentStarted) actions.innerHTML += `<button type="button" class="btn btn-danger" id="cancelFullBtn">${isMulti ? "Cancel Entire Booking" : "Cancel Booking"}</button>`;
+
+      document.getElementById("keepBookingBtn").addEventListener("click", () => cancelDialog.close());
+      const cDay = document.getElementById("cancelDayBtn");
+      if (cDay) cDay.addEventListener("click", () => {
+        slot.status = "Cancelled";
+        state.toast = `Cancelled ${slot.dateUtc} slot for <strong>${booking.roomName}</strong> — space is now open on the timeline.`;
+        cancelDialog.close();
+        render();
+      });
+      const cFull = document.getElementById("cancelFullBtn");
+      if (cFull) cFull.addEventListener("click", () => {
+        booking.status = "Cancelled";
+        booking.slots.forEach(s => { if (s.status !== "Past") s.status = "Cancelled"; });
+        state.toast = `Cancelled booking for <strong>${booking.roomName}</strong> — space is now open on the timeline.`;
+        cancelDialog.close();
+        render();
+      });
+
+      cancelDialog.showModal();
+    }
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e, d) => {
+        const r = d.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      for (const dialog of [createDialog, cancelDialog]) {
+        let downOut = false;
+        dialog.addEventListener("pointerdown", e => { downOut = outside(e, dialog); });
+        dialog.addEventListener("pointerup", e => { if (downOut && outside(e, dialog)) dialog.close(); });
+      }
+    }
+
+    userSelect.addEventListener("change", () => { state.activeUser = userSelect.value; render(); });
+    roomFilter.addEventListener("change", () => { state.roomFilter = roomFilter.value; render(); });
+    document.getElementById("myBookingsOnly").addEventListener("change", (e) => { state.myBookingsOnly = e.target.checked; render(); });
+
+    render();
+  </script>
+</body>
+</html>
