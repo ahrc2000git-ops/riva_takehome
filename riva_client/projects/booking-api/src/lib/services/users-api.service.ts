@@ -1,0 +1,22 @@
+// RxJS HTTP access to the API-defined list and ordering of active users.
+import { HttpClient } from '@angular/common/http';
+import { Injectable } from '@angular/core';
+import type { Observable } from 'rxjs';
+import type { UserResponse } from '../models/user-response';
+
+@Injectable({ providedIn: 'root' })
+export class UsersApiService {
+  /**
+   * Creates the user API service with Angular's configured HTTP client.
+   * Inputs: the injected HttpClient. Output: a stateless active-user endpoint service.
+   */
+  constructor(private readonly http: HttpClient) {}
+
+  /**
+   * Loads active users without filters, sorting, caching, or response transformation.
+   * Inputs: none. Output: an Observable of the unchanged API array; HTTP errors propagate unchanged.
+   */
+  getActiveUsers(): Observable<UserResponse[]> {
+    return this.http.get<UserResponse[]>('/v1/users');
+  }
+}

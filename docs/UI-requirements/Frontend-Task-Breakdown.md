@@ -53,6 +53,7 @@ Initialize the Angular CLI multi-project workspace in `riva_client/` and build t
 Build the **Resource Timeline** Angular application (`projects/resource-timeline`, served on `http://localhost:4200` with `proxy.conf.json`) implementing the `v4` horizontal multi-room timeline + live-preview slide-over drawer live against the `.NET` API using RxJS Observables.
 
 ### Scope & Deliverables
+0. **Test Folder Alignment (`AGENTS.md`):** Move the existing 8 `projects/booking-api/src/lib/*.spec.ts` files into `projects/booking-api/src/tests/*.spec.ts` (updating relative imports so `src/lib/` contains strictly production code and `npm run test:api` stays 100% green), and place all new `resource-timeline` unit/component tests under `projects/resource-timeline/src/tests/*.spec.ts`.
 1. **Header & Navigation:**
    - Brand title (`Riva Workspace — Resource Timeline`), Active User dropdown (loaded from `UsersApiService` via `ActiveUserStoreService`), live UTC clock pill, and 2 views: `Timeline Board` and `Bookings`.
    - Friendly error/retry banner on API/network/`5xx` errors.
@@ -104,7 +105,7 @@ Build the **Riva Stays** Angular application (`projects/riva-stays`, served on `
    - Multi-day stays display each UTC day/night with **Drop This Night** (`DELETE /v1/bookings/{id}/slots/{slotId}`) and **Cancel Entire Stay** (`DELETE /v1/bookings/{id}`) via `CancelBookingDialogComponent` (enforcing the `InProgress` full-cancel lock).
 
 ### Expected Outcome & Tests
-- `ng build riva-stays` and `ng test riva-stays --watch=false` pass with zero errors.
+- `ng build riva-stays` and `ng test riva-stays --watch=false` pass with zero errors, with all unit/component tests placed in `projects/riva-stays/src/tests/*.spec.ts` (keeping `src/app/` strictly production code).
 - Component/unit tests verify: blank initial date/time state + prompt, past date/time disabling, card generation for ≥ 1 open slot vs. complete omission for 100%-booked rooms, partial-day open window display, empty-state jump-to-next-available, Reserve `<dialog>` + `409` conflict handling, and My Stays Active-only default + Past toggle + two-tier cancel.
 
 ---

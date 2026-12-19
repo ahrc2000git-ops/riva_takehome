@@ -1,0 +1,62 @@
+<dialog
+  #bookingDialog
+  closedby="any"
+  [attr.aria-labelledby]="headingId"
+  (cancel)="onDialogCancel($event)"
+>
+  <h2 [id]="headingId">Cancel Booking</h2>
+  <p><strong>Room:</strong> {{ booking.roomName }}</p>
+  <dl>
+    <dt>Booking UTC range</dt>
+    <dd>{{ booking.startUtc }} to {{ booking.endUtc }}</dd>
+    @if (selectedSlot) {
+      <dt>Selected day UTC range</dt>
+      <dd>{{ selectedSlot.startUtc }} to {{ selectedSlot.endUtc }}</dd>
+    }
+  </dl>
+
+  @if (parentLifecycle === 'Cancelled') {
+    <p>This booking is cancelled and read-only.</p>
+  } @else if (parentLifecycle === 'Past') {
+    <p>This past booking is read-only and cannot be cancelled.</p>
+  } @else if (!isMultiDay && parentLifecycle === 'InProgress') {
+    <p>This booking has started and is in progress, so it cannot be cancelled.</p>
+  } @else if (isMultiDay && parentLifecycle === 'InProgress') {
+    <p>This booking has started. Entire-booking cancellation is unavailable, but future days may be cancelled individually.</p>
+  }
+
+  @if (isMultiDay && selectedSlot && slotLifecycle !== 'Upcoming') {
+    <p>The selected day has started, ended, or been cancelled, so that day cannot be cancelled.</p>
+  }
+
+  @if (pending) {
+    <p role="status" aria-live="polite">Cancelling… Please wait for the result.</p>
+  }
+  @if (cancellationError) {
+    <div role="alert">
+      <strong>{{ cancellationError.title }}</strong>
+      <p>{{ cancellationError.detail }}</p>
+    </div>
+  }
+
+  <div class="dialog-actions">
+    @if (!isMultiDay && parentLifecycle === 'Upcoming') {
+      <button type="button" [disabled]="pending" (click)="confirmBookingCancellation()">Cancel Booking</button>
+    }
+    @if (isMultiDay && (parentLifecycle === 'Upcoming' || parentLifecycle === 'InProgress')) {
+      @if (selectedSlot) {
+        <button
+          type="button"
+          [disabled]="pending || slotLifecycle !== 'Upcoming'"
+          (click)="confirmSlotCancellation()"
+        >Cancel Only Selected Day</button>
+      }
+      <button
+        type="button"
+        [disabled]="pending || parentLifecycle !== 'Upcoming'"
+        (click)="confirmBookingCancellation()"
+      >Cancel Entire Booking</button>
+    }
+    <button type="button" [disabled]="pending" (click)="dismiss()">Keep Booking</button>
+  </div>
+</dialog>
