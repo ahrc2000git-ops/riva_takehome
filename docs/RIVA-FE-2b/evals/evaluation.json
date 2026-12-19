@@ -1,0 +1,56 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "1. Proxy removal and direct local execution",
+      "passed": true,
+      "evidence": "`riva_client/proxy.conf.json` is deleted and absent from the working tree. `git grep -n -E 'proxyConfig|proxy-config|proxy\\.conf\\.json' -- riva_client` returned no matches. `start:timeline` in `riva_client/package.json` is exactly `ng serve resource-timeline --port 4200`. Shared services now issue absolute `http://localhost:5050/v1/...` requests, with no root-relative production `/v1` HTTP calls found."
+    },
+    {
+      "criterion": "2. Public, usable API base configuration",
+      "passed": true,
+      "evidence": "`riva_client/projects/booking-api/src/lib/api-base-url.token.ts` defines only `API_BASE_URL` as `InjectionToken<string>`, with a root-provided factory defaulting to `http://localhost:5050`. It is exported from `src/public-api.ts`; `app.config.ts` has no token provider. Runtime public-contract tests verify both default injection and DI override. Rooms, users, and bookings services normalize trailing slashes with `/\\/+$/`; override tests cover no slash, one slash, multiple slashes, and preservation of `https://api.example.test`."
+    },
+    {
+      "criterion": "3. Complete HTTP-surface migration without contract regressions",
+      "passed": true,
+      "evidence": "Inspection of `RoomsApiService`, `UsersApiService`, and `BookingsApiService` confirmed every room/user read, active/user/past booking read, POST, full DELETE, and slot DELETE uses the injected absolute base. Existing `HttpParams`, fixed room pagination, optional-filter omission, query/path encoding, exact JSON DTO submission, response mapping, and empty-body `void` deletion behavior remain. `ActiveUserStoreService` still delegates to `UsersApiService`; application components contain no independent HTTP endpoint construction."
+    },
+    {
+      "criterion": "4. Backend configuration and scope discipline",
+      "passed": true,
+      "evidence": "`riva_BookingService/appsettings.json` retains its existing settings and adds only `http://localhost:4201` alongside `http://localhost:4200`. No production C# files changed. The only backend-test diff is `[\"Cors:AllowedOrigins:1\"] = null` inside `Blank_cors_origins_configuration_falls_back_to_default_angular_origin` in `riva_test/BookingServiceTest/CorsTests.cs`; assertions and all other methods are unchanged. The full changed-path audit found no `riva-stays`, Playwright, Swagger, lockfile, or unrelated redesign work."
+    },
+    {
+      "criterion": "5. Authoritative drawer submission behavior",
+      "passed": true,
+      "evidence": "`BookingDrawerComponent.submit()` guards pending/closed state and incomplete room/user/date/time prerequisites, but no longer returns early for `BookingValidationHelper` results or known occupancy. The helper is used only for advisory `ghostState`. Drawer tests demonstrate POSTs for past, off-grid, reversed, equal, short/long-duration, horizon-violating, and occupied ranges, plus exact minute-only uppercase-Z DTOs and duplicate prevention. Deleted drawer ghost/validation markup and its dedicated CSS are absent; timeline-track ghost visuals remain."
+    },
+    {
+      "criterion": "6. API-driven creation failures, offline handling, and privacy",
+      "passed": true,
+      "evidence": "The drawer retains only the `creationError`/`conflicts` API alert. Tests verify exact distinct body-provided titles/details for 400, 404, 409, and 500 responses, all 409 windows in response order, retained inputs, and absence of booker IDs/names. Offline status 0 renders the parser's generic transport message with retry; server failures retain retry behavior. `ProblemDetailsErrorParser` was not rewritten, and its existing 28 tests for safe fallbacks, conflict allowlisting, metadata, network classification, and 5xx handling still pass."
+    },
+    {
+      "criterion": "7. Remaining load and cancellation failure paths",
+      "passed": true,
+      "evidence": "`app.component.spec.ts` exercises actual rendered initial users, rooms, and occupancy failures and active-user-scoped failures propagated through `BookingsStateService`, asserting exact API title/detail. `cancel-booking-dialog.component.spec.ts` covers exact full-booking and selected-day cancellation failures while retaining the native dialog. `bookings-view.component.spec.ts` uses the real embedded shared dialog and real HTTP testing to verify direct DELETE failure rendering without refresh or a parallel HTTP responsibility."
+    },
+    {
+      "criterion": "8. Meaningful regression protection",
+      "passed": true,
+      "evidence": "The updated suites cover the full absolute HTTP surface, parameters, encoding, DTOs, deletion behavior, runtime token export, DI overrides, and trailing-slash normalization. Drawer coverage includes a real `BookingsApiService` request asserted as `POST http://localhost:5050/v1/bookings`, rather than relying only on a mock. Obsolete blocked-submission/banner expectations were replaced with 31 behavioral drawer tests. Existing parser, validation, UTC, timeline, and cancellation regressions remain enabled; no skipped or focused tests were found."
+    },
+    {
+      "criterion": "9. Architecture, readability, and convention compliance",
+      "passed": true,
+      "evidence": "The full diff, including both untracked files, was audited. Changes remain standalone Angular/RxJS with no `signal()`, `computed()`, or `effect()`. URL/error logic stays in `booking-api`; existing HTTP and booking fixtures are reused. The token has its own file, all specs are under the appropriate `src/tests/` directories, modified files retain top-of-file summaries, and new/changed methods and helpers have summary/input/output JSDoc. `git diff --check` passed, and no unrelated production formatting or extra test hosts were introduced."
+    },
+    {
+      "criterion": "10. Runtime and build verification",
+      "passed": true,
+      "evidence": "Independently ran `cd riva_client && npm run build:all && npm run test:all`: both builds succeeded, booking-api passed 171/171 tests and resource-timeline passed 99/99 tests, for 270/270 total. Independently ran repository-root `dotnet test`: 225/225 passed, 0 failed, 0 skipped. The three NG0956 warnings were non-failing and arise in unchanged timeline template behavior. Final proxy and backend-diff audits also passed."
+    }
+  ]
+}
