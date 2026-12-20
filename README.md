@@ -50,6 +50,53 @@ docker compose down -v && docker compose up -d --wait
 
 The reviewer-oriented live execution record, including cold start, restart, seeded single-day/few-hours/midnight-crossing/multi-day verification, all 10 routes, error/privacy checks, and live 100-request concurrency checks, is in [docs/E2E-Verification.md](docs/E2E-Verification.md), backed by the reusable E2E booking seed script in [riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql](riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql).
 
+## Frontend Quickstart (Two Angular Apps)
+
+Start the live API prerequisites from the repository root. The API must be available at **http://localhost:5050** before either Angular application is used:
+
+```sh
+docker compose up -d --wait
+dotnet run --project riva_BookingService
+```
+
+Install the Angular workspace dependencies:
+
+```sh
+cd riva_client
+npm install
+```
+
+Run the applications in two separate terminals from `riva_client` so both remain available simultaneously:
+
+```sh
+npm run start:timeline
+```
+
+Resource Timeline is served at **http://localhost:4200**.
+
+```sh
+npm run start:stays
+```
+
+Riva Stays is served at **http://localhost:4201**. Both applications call the API directly at **http://localhost:5050**; no Angular development proxy is used.
+
+Run all Angular unit and component tests from `riva_client`:
+
+```sh
+npm run test:all
+```
+
+For the Playwright end-to-end suite, leave PostgreSQL, the API, and both Angular applications running, then use a separate terminal:
+
+```sh
+cd riva_test/BookingClientTest
+npm install
+npx playwright install chromium
+npm test
+```
+
+The E2E suite uses real HTTP and the shared live PostgreSQL database, runs serially with one Chromium worker, and cleans up the bookings it creates. It does not start or mock any required service.
+
 ## Seed Data and Scope
 
 Startup creates exactly these five superhero rooms: **Iron Man, Batman, Superman, Wonder Woman, and Spider-Man**. Room GUIDs are deterministic: `10000000-0000-0000-0000-000000000001` through `10000000-0000-0000-0000-000000000005`, respectively.

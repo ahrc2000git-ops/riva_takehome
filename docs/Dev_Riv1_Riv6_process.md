@@ -117,8 +117,45 @@ Every backend ticket followed the same disciplined, verifiable delivery loop:
 
 ---
 
-## 5. Remaining Roadmap
+## 5. Angular Frontend Phase (`[RIVA-UI-PROTO]` & `[RIVA-FE-1]` – `[RIVA-FE-4]`)
 
-1. **Angular Frontend Phase (`riva_client/` & `riva_test/BookingClientTest/`) — Up Next:** Frontend grilling (`docs/Frontend-Grilling-Session.md`), domain alignment, incremental Angular SPA implementation, component interaction tests, and real-browser Playwright E2E tests.
-2. **`[RIVA-9]` (Deferred Until After Angular):** Migrate expected `400`/`404`/`409` backend domain outcomes from control-flow exceptions to typed `Result<T>` and eliminate duplicate warning logs across Service/Controller/`GlobalExceptionHandler`.
+> **Operating Split:** Starting with the four-flavor UI prototypes and continuing through the entire Angular delivery, Gemini Neon handled UX prototyping/grilling, requirements, ADRs, ClickUp ticket authoring, live browser diagnosis, and harness orchestration, while **all code and test authoring** was delegated to **Kimi K3.1 Pro** via `run_harness.py`.
+
+### UI Prototyping, Industry Exploration & Frontend Grilling (`2fa9407`)
+- Iterated through standalone offline HTML prototypes archived under `docs/UI-requirements/` (`v1`–`v3` exploring classic calendar + day table, compact stacked Date & Time modal, vertical open-space availability, and horizontal 24h UTC timeline slider matching hand-drawn sketches).
+- Delegated 4 distinct industry-flavor prototypes (`v4` Workspace Resource Timeline, `v5` Boutique Hotel/Airbnb Stay Finder, `v6` Restaurant Quick-Slot Table Picker, `v7` Private Fleet Charter Dispatch) via `[RIVA-UI-PROTO]` (`1k5uf05rc6y` — Evaluator **6/6** first-pass with headless Playwright/Puppeteer verification).
+- Ran Frontend Grilling (`docs/UI-requirements/Frontend-Grilling-Session.md`) from `Initial Requirements.rtf` and locked `ADR-0005` (`docs/adr/0005-angular-multi-project-rxjs-workspace.md`) + `AGENTS.md` frontend rules:
+  - **Angular 22.3.2 CLI Multi-Project Workspace (`riva_client/`):** Shared `projects/booking-api/` library + two independent standalone Angular applications (`projects/resource-timeline/` on `:4200` and `projects/riva-stays/` on `:4201`) proving one `.NET` backend powers multiple industry UX paradigms simultaneously (with `v7` Air Fleet deferred).
+  - **RxJS Observables Only (Zero Signals):** `HttpClient`, `BehaviorSubject`, `switchMap`, `async` pipe, and explicit teardown.
+  - **API-Only & Privacy-Safe:** Zero hardcoded rooms/users; anonymous `"Occupied"` blocks for other users on availability views; user-scoped Active/Past lists (`GET /v1/users/{userId}/bookings`, `GET /v1/bookings/past?userId=...`); native `<dialog>` with `closedby="any"` + pointer outside-click fallback; unit tests separated under `projects/<project>/src/tests/*.spec.ts`.
+
+### Frontend Ticket-by-Ticket Execution Log (`[RIVA-FE-1]` – `[RIVA-FE-4]`)
+
+| Ticket | ClickUp ID | Commits | Evaluator Score | Test Suite | Key Deliverables |
+|---|---|---|---|---|---|
+| **[RIVA-UI-PROTO]** | `1k5uf05rc6y` | `2fa9407` | 6/6 (Pass 1) | Headless browser suite | 4 standalone offline industry-flavor HTML prototypes (`v4`–`v7`) under `docs/UI-requirements/` (untouched `v1`–`v3` hashes). |
+| **[RIVA-FE-1]** | `1k5uf05rg3e` | `f997dd3` | 8/8 (Pass 1) | 165 Vitest passed | Angular 22.3.2 multi-project workspace (`riva_client/`), shared `projects/booking-api/` library (1-per-file DTOs, RxJS services, `UtcTimeHelper`, `BookingValidationHelper`, privacy-safe `ProblemDetailsErrorParser`, native `<dialog>` `CancelBookingDialogComponent`). |
+| **[RIVA-FE-2]** | `1k5uf05rg3f` | `9627df5` | 8/8 (Pass 2) | 239 Vitest passed (`165` + `74`) | App 1: `projects/resource-timeline/` (`:4200`) — full-width multi-room 24h UTC horizontal timeline (hourly labels + 30m ticks, 15m snapped Now marker & drag-only tooltip, live-preview slide-over drawer, anonymous `"Occupied"` blocks, Active/Past Bookings tab) + relocated all `booking-api` specs into `src/tests/*.spec.ts`. |
+| **[RIVA-FE-2b]** | `1k5uf05rg6k` | `6fc4b28`, `8c7f76e` | 10/10 (Pass 1) | 270 Vitest + 225 `.NET` passed | Live Firefox feedback fix: removed `proxy.conf.json` in favor of direct `API_BASE_URL` (`http://localhost:5050`) token + added `http://localhost:4201` to `riva_BookingService/appsettings.json` CORS (plus 1-line `CorsTests.cs` setup fix); removed all frontend-generated validation/overlap banners so all error responses come verbatim from the API's RFC 7807 `ProblemDetails`. |
+| **[RIVA-FE-3]** | `1k5uf05rg3g` | `daed5af` | 8/8 (Pass 1) | 374 Vitest passed (`171` + `99` + `104`) | App 2: `projects/riva-stays/` (`:4201`) — boutique-stay date-range finder with blank initial inputs, disabled past dates/times, dynamic DB suite cards rendered only when ≥ 1 15m UTC slot is open (omitting 100%-booked rooms), Jump to Next Available Window, Reserve `<dialog>` with API-only errors, and Active-only My Stays + Past toggle + two-tier cancel. |
+| **[RIVA-FE-3b]** | `1k5uf05rg91` | `e6acca2` | 11/11 (Pass 1) | 392 Vitest passed (`171` + `99` + `122`) | Live Firefox feedback fix: immediately display available Today suite cards on blank initial load (keeping outer Check-in/Check-out inputs blank, handling `23:45–23:59Z` with 1h next-day Jump fallback). |
+| **[RIVA-FE-3c]** | `1k5uf05rg96` | `e927394` | 8/8 (Pass 3) | 421 Vitest passed (`171` + `99` + `151`) | Implemented all 5 items from `docs/UI-requirements/stay_improvements.rtf`: fixed zoneless Angular 22 change detection (`markForCheck()` on async subscriptions) and removed destructive `startWith([])` wipe on cancel refresh, preserved exact search-bar Check-in/Check-out in Reserve dialog + `[selected]` on `<select>` `<option>`s, preserved cards on modal close, and added top-bar **Refresh** button. |
+| **[RIVA-FE-4]** | `1k5uf05rg3h` | *(this commit)* | 10/10 (Pass 1) | 421 Vitest + 2× Live Playwright E2E passed | Updated `StayPresets.tonight(nowUtc)` (`nextStart(nowUtc)` → tomorrow `12:00 UTC`), built full live cross-app Playwright E2E suite in `riva_test/BookingClientTest/` (API-driven boot, Resource Timeline, Riva Stays, cross-app `:4201` ↔ `:4200` live sync & privacy-safe `409 Conflict` proof with clean API teardown), and updated `README.md` with frontend quickstart & test commands. |
+
+### Frontend Lessons Learned
+9. **Zoneless Angular 22 Change Detection vs. Unit Tests:**
+   - Angular 22 runs zoneless by default (`zone.js` omitted). Unit tests that manually call `fixture.detectChanges()` can hide missing `ChangeDetectorRef.markForCheck()` calls inside `.subscribe(...)` callbacks, causing real browsers to miss async HTTP responses or get stuck on synchronous `startWith([])` wipes. Always either bind Observables via `async` pipe or invoke `markForCheck()` on every async subscription emission, and avoid destructive `startWith([])` on in-place refreshes.
+10. **Native `<select>` + `@for` `<option>` Ordering in Real Browsers:**
+    - Binding `[value]` on `<select>` without `FormsModule` (`ngModel`) can execute before `@for` creates the `<option>` nodes, resetting the control to the placeholder option in Firefox. Adding explicit `[selected]="option.value === value"` on each `<option>` ensures reliable synchronization.
+11. **Single Source of Truth for API Error Messages:**
+    - Blocking `POST`/`DELETE` submissions with frontend-invented validation or overlap banners creates drift from backend rules and hides real `ProblemDetails` payloads. Submitting directly to the API and rendering RFC 7807 `title`, `detail`, and privacy-safe `conflicts` verbatim guarantees exact alignment across every client.
+12. **Adding a Second CORS Origin Breaks Single-Index Config Tests:**
+    - Appending `http://localhost:4201` to `appsettings.json` (`Cors:AllowedOrigins:1`) leaked into `CorsTests.Blank_cors_origins_configuration_falls_back_to_default_angular_origin` because that test only overrode index `0`. Always clear every inherited array index when testing empty-config fallback in ASP.NET Core `IConfiguration`.
+
+---
+
+## 6. Remaining Roadmap
+
+1. **`[RIVA-9]` (Up Next):** Migrate expected `400`/`404`/`409` backend domain outcomes from control-flow exceptions to typed `Result<T>` and eliminate duplicate warning logs across Service/Controller/`GlobalExceptionHandler`.
+2. **Optional Third Angular Client (`v7` Air Fleet Dispatcher):** Prototype is archived at `docs/UI-requirements/v7-fleet-charter-rental.html` and can be added as `projects/air-fleet/` on `:4202` reusing `projects/booking-api/` whenever desired.
 3. **Future Scale Enhancements (Tracked in `docs/improvements/Improvements-Roadmap.md`):** Read-side `.NET 10 HybridCache` layer, partial composite slot index, HTTP `ETag`/`304`, forward-only SQL migrations (`DbUp`/Flyway), JWT/SSO + cancellation ownership, room-level IANA timezones, and OpenTelemetry observability.

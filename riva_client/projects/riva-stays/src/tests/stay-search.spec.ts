@@ -34,16 +34,16 @@ describe('StayPresets', () => {
 
   it.each([
     {
-      name: 'before check-in', now: NOW,
-      startUtc: '2026-12-17T15:00:00Z', endUtc: '2026-12-18T11:00:00Z',
+      name: 'at an unaligned morning instant', now: NOW,
+      startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-18T12:00:00Z',
     },
     {
-      name: 'exactly at check-in', now: '2026-12-17T15:00:00Z',
-      startUtc: '2026-12-17T15:15:00Z', endUtc: '2026-12-18T11:00:00Z',
+      name: 'at an exactly aligned instant', now: '2026-12-17T15:00:00Z',
+      startUtc: '2026-12-17T15:15:00Z', endUtc: '2026-12-18T12:00:00Z',
     },
     {
       name: 'late evening across midnight', now: '2026-12-17T23:50:00Z',
-      startUtc: '2026-12-18T00:00:00Z', endUtc: '2026-12-18T11:00:00Z',
+      startUtc: '2026-12-18T00:00:00Z', endUtc: '2026-12-18T12:00:00Z',
     },
   ])('computes Tonight dynamically $name', ({ now, startUtc, endUtc }) => {
     expect(StayPresets.tonight(now)).toEqual({ startUtc, endUtc });

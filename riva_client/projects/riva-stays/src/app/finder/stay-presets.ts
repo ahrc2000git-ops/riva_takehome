@@ -16,20 +16,17 @@ export class StayPresets {
   }
 
   /**
-   * Computes Tonight using today's 15:00 UTC check-in and tomorrow's 11:00 UTC checkout.
+   * Computes Tonight from the first strictly future quarter-hour through tomorrow at noon UTC.
    * Inputs: deterministic now. Output: a future half-open UTC range that may begin after midnight.
    */
   static tonight(nowUtc: Date | string | number): UtcInterval {
     const now = new Date(nowUtc);
     const nextStart = StayPresets.nextStart(now);
-    const todayCheckIn = Date.UTC(
-      now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 15, 0, 0, 0,
-    );
     const tomorrowCheckOut = Date.UTC(
-      now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 11, 0, 0, 0,
+      now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 12, 0, 0, 0,
     );
     return {
-      startUtc: UtcTimeHelper.formatUtc(Math.max(nextStart.getTime(), todayCheckIn)),
+      startUtc: UtcTimeHelper.formatUtc(nextStart),
       endUtc: UtcTimeHelper.formatUtc(tomorrowCheckOut),
     };
   }

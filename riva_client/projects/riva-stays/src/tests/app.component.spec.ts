@@ -405,10 +405,10 @@ describe('AppComponent', () => {
   it.each([
     {
       label: 'Tonight',
-      values: ['2026-12-17', '15:00', '2026-12-18', '11:00'],
-      range: { startUtc: '2026-12-17T15:00:00Z', endUtc: '2026-12-18T11:00:00Z' },
-      defaultBusy: { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-17T15:00:00Z' },
-      defaultRooms: ['room-1', 'room-2'],
+      values: ['2026-12-17', '10:15', '2026-12-18', '12:00'],
+      range: { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-18T12:00:00Z' },
+      defaultBusy: { startUtc: '2026-12-17T09:45:00Z', endUtc: '2026-12-17T10:15:00Z' },
+      defaultRooms: ['room-1'],
     },
     {
       label: 'Weekend · 2 Nights',
@@ -430,7 +430,6 @@ describe('AppComponent', () => {
       busy('room-2', range.startUtc, range.endUtc),
     ]);
     expect(visibleRoomIds(fixture)).toEqual(defaultRooms);
-    expect(defaultRooms).not.toEqual(['room-1']);
     buttonWithLabel(fixture, label).click();
     fixture.detectChanges();
     expect(finderValues(fixture)).toEqual(values);
@@ -609,8 +608,8 @@ describe('AppComponent', () => {
 
     buttonWithLabel(fixture, 'Tonight').click();
     fixture.detectChanges();
-    expect(finderValues(fixture)).toEqual(['2026-12-17', '15:00', '2026-12-18', '11:00']);
-    expect(reserveValues(fixture)).toEqual(['2026-12-17', '15:00', '2026-12-18', '11:00']);
+    expect(finderValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-18', '12:00']);
+    expect(reserveValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-18', '12:00']);
   });
 
   it('synchronizes a fixed open suite back to implicit earliest-open prefill on an all-blank return', () => {

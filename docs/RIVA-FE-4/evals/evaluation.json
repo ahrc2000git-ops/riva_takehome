@@ -1,0 +1,56 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "1. Tonight behavior and regression safety",
+      "passed": true,
+      "evidence": "stay-presets.ts now uses nextStart(nowUtc) directly and tomorrow at 12:00:00Z. The three required unaligned, aligned, and midnight-crossing examples are asserted in stay-search.spec.ts. app.component.spec.ts verifies all four finder values, open Reserve synchronization, and an occupancy fixture ending exactly at 10:15Z. All 421 Angular tests passed, including unchanged Weekend and Day-Use coverage."
+    },
+    {
+      "criterion": "2. E2E project authenticity and runtime discipline",
+      "passed": true,
+      "evidence": "riva_test/BookingClientTest has its own package.json, package-lock.json, @playwright/test 1.58.2 dependency, npm test script, and Playwright configuration. It uses one Chromium project, workers: 1, retries: 0, UTC, 1440x900, failure diagnostics, live-service preflight, and no webServer. Inspection found no route interception, response stubbing, skipped tests, or hardcoded room/user fixtures."
+    },
+    {
+      "criterion": "3. Exact API-driven boot",
+      "passed": true,
+      "evidence": "api-driven-boot.spec.ts compares both browser rooms/users responses with direct API results, asserts five unique rooms and 15 unique users, exact Active User option ID/name arrays in both apps, five Timeline rows in API order, availability-filtered Stays cards belonging to the API rooms, and four initially blank finder controls."
+    },
+    {
+      "criterion": "4. Resource Timeline end-to-end lifecycle",
+      "passed": true,
+      "evidence": "resource-timeline.spec.ts performs a real pointer drag, submits the drawer, captures and tracks the UI 201, verifies persisted room/user/range/active slot, checks anonymous Occupied text/title/ARIA for a second user and absence from that user's Bookings, then cancels as the creator through the native dialog and proves the exact block disappears and can be dragged again without reload."
+    },
+    {
+      "criterion": "5. Riva Stays availability and multi-day lifecycle",
+      "passed": true,
+      "evidence": "riva-stays.spec.ts checks native UTC date minimums, rangeUnderflow for earlier dates, disabled elapsed and enabled next quarter-hour options, full-range occupied-room omission, and a free room's complete open interval. It reserves a three-slot stay through the UI, verifies My Stays nights, drops one slot while preserving the parent and other nights, then cancels the entire stay and verifies every slot is cancelled."
+    },
+    {
+      "criterion": "6. Cross-app consistency and 409 privacy",
+      "passed": true,
+      "evidence": "cross-app-consistency.spec.ts creates through Stays, freshly opens Timeline, verifies occupancy, drags on a separately free interval before editing to overlap, and captures the real 409. It asserts covering UTC conflict bounds, exact conflict keys, absence of creator identity from raw ProblemDetails and rendered conflict content, no rejected booking, then Timeline cancellation and explicit Stays Refresh restoring the exact suite window."
+    },
+    {
+      "criterion": "7. Isolation, cleanup, and repeatability",
+      "passed": true,
+      "evidence": "UtcWindowFinder generates aligned future runtime windows within the 89-day horizon and checks active slots for collisions. LiveApiClient centrally captures and tracks API/UI creations; fixture finally teardown cancels only tracked parents and accepts 204/409. Two additional consecutive npm test runs each passed 4/4 with one worker, and post-run API inspection found zero recently created active bookings."
+    },
+    {
+      "criterion": "8. Documentation and generated artifacts",
+      "passed": true,
+      "evidence": "README.md contains Frontend Quickstart (Two Angular Apps) with database/API startup, Angular install, both serve commands and ports, direct API access without a proxy, test:all, Chromium installation, and E2E execution/prerequisites. .gitignore covers the configured playwright-report and test-results outputs; generated reports are ignored and absent from the source diff."
+    },
+    {
+      "criterion": "9. Build and runtime verification",
+      "passed": true,
+      "evidence": "Independent execution succeeded: riva_client npm run build:all; riva_client npm run test:all with booking-api 171/171, resource-timeline 99/99, and riva-stays 151/151; and two riva_test/BookingClientTest npm test runs with all four required Chromium scenario groups passing each time. npm ls confirmed the E2E project's own @playwright/test installation."
+    },
+    {
+      "criterion": "10. Full-diff architecture and Target Workspace instruction audit",
+      "passed": true,
+      "evidence": "git status/diff inspection found only the scoped Tonight production/test files, README, Playwright ignores, and the new BookingClientTest project. Backend, Resource Timeline, and booking-api files are unchanged. New TypeScript files have summary comments, helpers/methods have JSDoc, interfaces/classes are separated by file, API/UTC/UI/cleanup logic is centralized, git diff --check passed, and no Signals, proxy, polling, backend workaround, or out-of-scope refactor was introduced."
+    }
+  ]
+}

@@ -22,3 +22,8 @@ dist/
 # Local secrets / env
 .env
 .env.local
+
+# Playwright generated reports and diagnostics
+riva_test/BookingClientTest/playwright-report/
+riva_test/BookingClientTest/test-results/
+riva_test/BookingClientTest/playwright/.cache/
