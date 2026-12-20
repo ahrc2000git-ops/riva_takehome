@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, type Response } from '@playwright/test
 import type { RoomResponse } from './contracts/room-response';
 import type { UserResponse } from './contracts/user-response';
 import type { UtcInterval } from './contracts/utc-interval';
+import { prepareResponseCapture } from './response-body-cache';
 
 export class TimelinePage {
   /** Creates a Timeline page facade. Inputs: real Chromium page. Output: centralized live UI operations. */
@@ -72,12 +73,11 @@ export class TimelinePage {
     await expect(drawer.locator('[name="endTime"]')).toHaveValue(range.endUtc.slice(11, 16));
   }
 
-  /** Submits the drawer and captures its real POST response. Inputs: none. Output: unmodified 201 or error response. */
+  /** Submits the drawer and captures its real POST with its observed network body. Inputs: none. Output: unmodified 201 or error response. */
   async submitDrawer(): Promise<Response> {
-    const created = this.page.waitForResponse((response) =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/bookings');
+    const completed = await prepareResponseCapture(this.page, 'POST', '/v1/bookings');
     await this.drawer().getByRole('button', { name: 'Create booking', exact: true }).click();
-    return created;
+    return completed();
   }
 
   /** Returns the exact owned single-day occupancy block. Inputs: API room/range. Output: matching live block locator. */
@@ -134,8 +134,13 @@ export class TimelinePage {
     return this.page.getByRole('combobox', { name: 'Active User', exact: true });
   }
 
+  /** Locates a creation ProblemDetails alert inside the drawer. Inputs: none. Output: Timeline drawer-alert locator. */
+  creationAlert(): Locator {
+    return this.drawer().locator('.drawer-alert[role="alert"]');
+  }
+
   /** Locates the existing slide-over. Inputs: none. Output: Create booking aside locator. */
-  private drawer(): Locator {
+  drawer(): Locator {
     return this.page.getByRole('complementary', { name: 'Create booking', exact: true });
   }
 }

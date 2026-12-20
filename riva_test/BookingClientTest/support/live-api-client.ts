@@ -32,6 +32,11 @@ export class LiveApiClient {
     return this.readJson(await this.request.get('/v1/bookings'));
   }
 
+  /** Reads all elapsed booking slots for collision-aware historical fixture selection. Inputs: none. Output: past booking array. */
+  async pastBookings(): Promise<BookingResponse[]> {
+    return this.readJson(await this.request.get('/v1/bookings/past'));
+  }
+
   /** Reads one parent regardless of lifecycle for persistence and cancellation proof. Inputs: booking GUID. Output: complete booking DTO. */
   async booking(bookingId: string): Promise<BookingResponse> {
     return this.readJson(await this.request.get(`/v1/bookings/${encodeURIComponent(bookingId)}`));

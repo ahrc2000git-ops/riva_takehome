@@ -12,12 +12,13 @@ const HORIZON_MS = 89 * DAY_MS;
 export class UtcWindowFinder {
   /**
    * Finds one aligned future range with enough wholly free API rooms for an isolated scenario.
-   * Inputs: live API, duration in minutes, and required free-room count. Output: dynamic range and API-owned rooms.
+   * Inputs: live API, duration in minutes, required free-room count, and optional aligned UTC start time. Output: dynamic range and API-owned rooms.
    */
   static async isolatedWindow(
     api: LiveApiClient,
     durationMinutes = 120,
     requiredRooms = 1,
+    startTimeUtc?: string,
   ): Promise<RoomWindowSelection> {
     expect(durationMinutes).toBeGreaterThanOrEqual(15);
     expect(durationMinutes).toBeLessThanOrEqual(14 * 24 * 60);
@@ -27,12 +28,21 @@ export class UtcWindowFinder {
     const runUniqueQuarterHours = Math.floor(Math.random() * 7 * 96);
     const earliest = Math.ceil((now + 2 * 60 * 60_000) / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
     let candidate = earliest + runUniqueQuarterHours * QUARTER_HOUR_MS;
+    if (startTimeUtc !== undefined) {
+      if (!/^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/.test(startTimeUtc)) {
+        throw new Error('startTimeUtc must be an aligned HH:mm UTC time.');
+      }
+      candidate = Date.parse(`${new Date(candidate).toISOString().slice(0, 10)}T${startTimeUtc}:00Z`);
+      if (candidate < earliest) {
+        candidate += DAY_MS;
+      }
+    }
     const durationMs = durationMinutes * 60_000;
 
     while (candidate + durationMs <= now + HORIZON_MS) {
       const sameCalendarDay = new Date(candidate).toISOString().slice(0, 10) ===
         new Date(candidate + durationMs).toISOString().slice(0, 10);
-      if (durationMs <= DAY_MS && !sameCalendarDay) {
+      if (startTimeUtc === undefined && durationMs <= DAY_MS && !sameCalendarDay) {
         candidate += QUARTER_HOUR_MS;
         continue;
       }

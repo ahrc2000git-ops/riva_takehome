@@ -1,6 +1,6 @@
 // Scenario D: Stays UI creation blocks Timeline, a raw privacy-safe 409 rejects overlap, and Timeline cancellation plus Stays Refresh reopens the suite.
 import { expect, test } from '../support/fixtures';
-import type { ProblemDetails } from '../support/contracts/problem-details';
+import { expectCreationConflict, expectCreationConflictAlert } from '../support/concurrency-assertions';
 import { StaysPage } from '../support/stays-page';
 import { TimelinePage } from '../support/timeline-page';
 import { UtcWindowFinder } from '../support/utc-window-finder';
@@ -50,36 +50,10 @@ test.describe.serial('D. Cross-app consistency and privacy-safe conflicts', () =
     const conflictResponse = await timeline.submitDrawer();
     expect(conflictResponse.status()).toBe(409);
     const rawProblem = await conflictResponse.text();
-    const problem = JSON.parse(rawProblem) as ProblemDetails;
-    expect(problem.title).toBeTruthy();
-    expect(problem.detail).toBeTruthy();
-    expect(problem.conflicts?.length).toBeGreaterThan(0);
-    const coveringConflict = problem.conflicts!.find((conflict) =>
-      Date.parse(conflict.startUtc) <= Date.parse(range.startUtc) &&
-      Date.parse(conflict.endUtc) >= Date.parse(range.endUtc));
-    expect(coveringConflict, 'Conflict must cover the known Stays booking bounds').toBeDefined();
-    for (const conflict of problem.conflicts!) {
-      expect(Object.keys(conflict).sort()).toEqual(['endUtc', 'startUtc']);
-    }
-    for (const forbidden of [
-      'bookedByUserId', 'bookedByUserName', staysCreator!.userId, staysCreator!.name,
-    ]) {
-      expect(rawProblem).not.toContain(forbidden);
-    }
-
-    const alert = timelinePage.locator('.drawer-alert[role="alert"]');
-    await expect(alert).toBeVisible();
-    await expect(alert.locator('strong')).toHaveText(problem.title);
-    await expect(alert.locator('p')).toHaveText(problem.detail);
-    const conflictList = alert.getByRole('list', { name: 'Conflicting UTC windows', exact: true });
-    await expect(conflictList).toContainText(coveringConflict!.startUtc);
-    await expect(conflictList).toContainText(coveringConflict!.endUtc);
-    const visibleConflict = `${await alert.textContent() ?? ''} ${await conflictList.textContent() ?? ''}`;
-    for (const forbidden of [
-      'bookedByUserId', 'bookedByUserName', staysCreator!.userId, staysCreator!.name,
-    ]) {
-      expect(visibleConflict).not.toContain(forbidden);
-    }
+    const problem = expectCreationConflict(rawProblem, range, [staysCreator!, timelineUser!]);
+    await expectCreationConflictAlert(
+      timeline.creationAlert(), 'Conflicting UTC windows', problem, range, [staysCreator!, timelineUser!],
+    );
 
     const rejectedRequest = conflictResponse.request().postDataJSON() as { userId: string };
     expect(rejectedRequest.userId).toBe(timelineUser!.userId);

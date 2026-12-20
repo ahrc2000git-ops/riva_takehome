@@ -5,6 +5,7 @@ import type { BookingSlotResponse } from './contracts/booking-slot-response';
 import type { RoomResponse } from './contracts/room-response';
 import type { UserResponse } from './contracts/user-response';
 import type { UtcInterval } from './contracts/utc-interval';
+import { prepareResponseCapture } from './response-body-cache';
 
 export class StaysPage {
   /** Creates a Stays page facade. Inputs: real Chromium page. Output: centralized live UI operations. */
@@ -63,12 +64,11 @@ export class StaysPage {
     await expect(dialog.locator('[name="checkOutTime"]')).toHaveValue(range.endUtc.slice(11, 16));
   }
 
-  /** Reserves through the native dialog and captures real POST. Inputs: none. Output: unmodified creation response. */
+  /** Reserves through the native dialog and captures real POST with its observed network body. Inputs: none. Output: unmodified creation response. */
   async reserve(): Promise<Response> {
-    const created = this.page.waitForResponse((response) =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/bookings');
+    const completed = await prepareResponseCapture(this.page, 'POST', '/v1/bookings');
     await this.reserveDialog().getByRole('button', { name: 'Reserve Suite', exact: true }).click();
-    return created;
+    return completed();
   }
 
   /** Opens My Stays without reload. Inputs: none. Output: selected Active My Stays view. */
@@ -95,16 +95,58 @@ export class StaysPage {
     return deleted;
   }
 
-  /** Cancels all remaining nights through the shared native dialog. Inputs: captured parent booking. Output: real parent DELETE response. */
-  async cancelEntireStay(booking: BookingResponse): Promise<Response> {
+  /**
+   * Opens Cancel Entire Stay without submitting, allowing many dialogs to be prepared before a race.
+   * Inputs: captured parent booking. Output: visible native cancellation dialog.
+   */
+  async openCancelEntireStay(booking: BookingResponse): Promise<void> {
     await this.stayCard(booking.bookingId).getByRole('button', { name: 'Cancel Entire Stay', exact: true }).click();
-    const dialog = this.page.locator('dialog[open]');
-    await expect(dialog).toBeVisible();
-    const deleted = this.page.waitForResponse((response) =>
-      response.request().method() === 'DELETE' &&
-      new URL(response.url()).pathname === `/v1/bookings/${booking.bookingId}`);
-    await dialog.getByRole('button', { name: 'Cancel Entire Booking', exact: true }).click();
-    return deleted;
+    await expect(this.cancelDialog()).toBeVisible();
+  }
+
+  /**
+   * Installs the parent DELETE waiter and confirms an already-open cancellation dialog.
+   * Inputs: captured parent booking and existing single-day or multi-day confirmation label. Output: real parent DELETE response with a stable body.
+   */
+  async confirmCancelEntireStay(
+    booking: BookingResponse,
+    confirmationLabel: 'Cancel Booking' | 'Cancel Entire Booking' = 'Cancel Entire Booking',
+  ): Promise<Response> {
+    const completed = await prepareResponseCapture(
+      this.page, 'DELETE', `/v1/bookings/${booking.bookingId}`,
+    );
+    await this.cancelDialog().getByRole('button', { name: confirmationLabel, exact: true }).click();
+    return completed();
+  }
+
+  /**
+   * Cancels all remaining nights by composing the reusable open and confirm operations.
+   * Inputs: captured multi-day parent booking. Output: real parent DELETE response.
+   */
+  async cancelEntireStay(booking: BookingResponse): Promise<Response> {
+    await this.openCancelEntireStay(booking);
+    return this.confirmCancelEntireStay(booking);
+  }
+
+  /** Dismisses a conflicted Reserve dialog without another POST. Inputs: none. Output: closed native dialog. */
+  async dismissReserve(): Promise<void> {
+    await this.reserveDialog().getByRole('button', { name: 'Keep Searching', exact: true }).click();
+    await expect(this.reserveDialog()).toHaveCount(0);
+  }
+
+  /** Locates the open cancellation dialog. Inputs: none. Output: open native dialog locator. */
+  cancelDialog(): Locator {
+    return this.page.locator('dialog[open]');
+  }
+
+  /** Locates a cancellation ProblemDetails alert inside the open dialog. Inputs: none. Output: visible role=alert locator. */
+  cancellationAlert(): Locator {
+    return this.cancelDialog().getByRole('alert');
+  }
+
+  /** Locates a creation ProblemDetails alert inside the Reserve dialog. Inputs: none. Output: Stays dialog-error locator. */
+  creationAlert(): Locator {
+    return this.reserveDialog().locator('.dialog-error[role="alert"]');
   }
 
   /** Sets one outer finder input/select through native events. Inputs: control name and value. Output: synchronized control value. */
@@ -125,7 +167,7 @@ export class StaysPage {
   }
 
   /** Locates the open native Reserve dialog. Inputs: none. Output: open dialog locator. */
-  private reserveDialog(): Locator {
+  reserveDialog(): Locator {
     return this.page.locator('dialog[open]');
   }
 }
