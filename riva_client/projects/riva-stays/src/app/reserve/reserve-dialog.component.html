@@ -1,8 +1,10 @@
+<!-- Native Reserve dialog for reviewing UTC stay details, submitting bookings, and displaying API results. -->
 <dialog
   #reserveDialog
-  closedby="any"
+  [attr.closedby]="pending ? 'none' : 'any'"
   [attr.aria-labelledby]="headingId"
   (cancel)="onDialogCancel($event)"
+  (close)="onDialogClosed()"
 >
   <form class="reserve-form" novalidate>
     <header class="dialog-heading">
@@ -35,9 +37,10 @@
           (input)="onControlChange('checkInTime', $event)"
           (change)="onControlChange('checkInTime', $event)"
         >
-          <option value="">Select time</option>
+          <option value="" [selected]="checkInTime === ''">Select time</option>
           @for (option of timeOptions(checkInDate); track option.value) {
-            <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+            <option [value]="option.value" [selected]="option.value === checkInTime"
+              [disabled]="option.disabled">{{ option.value }} UTC</option>
           }
         </select>
       </div>
@@ -61,9 +64,10 @@
           (input)="onControlChange('checkOutTime', $event)"
           (change)="onControlChange('checkOutTime', $event)"
         >
-          <option value="">Select time</option>
+          <option value="" [selected]="checkOutTime === ''">Select time</option>
           @for (option of timeOptions(checkOutDate); track option.value) {
-            <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+            <option [value]="option.value" [selected]="option.value === checkOutTime"
+              [disabled]="option.disabled">{{ option.value }} UTC</option>
           }
         </select>
       </div>

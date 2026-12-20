@@ -8,6 +8,7 @@
     </div>
   </div>
   <div class="header-tools">
+    <button type="button" aria-label="Refresh" (click)="refreshAll()">Refresh</button>
     <span class="clock" data-testid="utc-clock" aria-label="Current UTC time">{{ clockText }}</span>
     <div class="field">
       <label for="activeUser">Active User</label>
@@ -54,9 +55,10 @@
             <select id="checkInTime" name="checkInTime" [value]="checkInTime"
               (input)="onFinderControl('checkInTime', $event)"
               (change)="onFinderControl('checkInTime', $event)">
-              <option value="">Select time</option>
+              <option value="" [selected]="checkInTime === ''">Select time</option>
               @for (option of timeOptions(checkInDate); track option.value) {
-                <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+                <option [value]="option.value" [selected]="option.value === checkInTime"
+                  [disabled]="option.disabled">{{ option.value }} UTC</option>
               }
             </select>
           </div>
@@ -71,9 +73,10 @@
             <select id="checkOutTime" name="checkOutTime" [value]="checkOutTime"
               (input)="onFinderControl('checkOutTime', $event)"
               (change)="onFinderControl('checkOutTime', $event)">
-              <option value="">Select time</option>
+              <option value="" [selected]="checkOutTime === ''">Select time</option>
               @for (option of timeOptions(checkOutDate); track option.value) {
-                <option [value]="option.value" [disabled]="option.disabled">{{ option.value }} UTC</option>
+                <option [value]="option.value" [selected]="option.value === checkOutTime"
+                  [disabled]="option.disabled">{{ option.value }} UTC</option>
               }
             </select>
           </div>
@@ -164,6 +167,8 @@
 @if (reserveRoom) {
   @if (reserveRange; as range) {
     <riva-reserve-dialog [room]="reserveRoom" [activeUser]="activeUser" [selectedRange]="range"
-      [openWindows]="reserveOpenWindows" [nowUtc]="nowUtc" (bookingCreated)="onBookingCreated()" />
+      [openWindows]="reserveOpenWindows" [nowUtc]="nowUtc" [prefillMode]="reservePrefillMode"
+      [synchronizationRevision]="reserveSynchronizationRevision"
+      (bookingCreated)="onBookingCreated()" (closed)="onReserveClosed()" />
   }
 }

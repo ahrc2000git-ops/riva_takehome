@@ -117,6 +117,8 @@ Build the **Riva Stays** Angular application (`projects/riva-stays`, served on `
 Create an automated Playwright E2E test suite in `riva_test/BookingClientTest/` that exercises **both live Angular apps** (`resource-timeline` on `:4200` and `riva-stays` on `:4201`) against the **live `.NET 10` API (`http://localhost:5050`) + PostgreSQL**, proving real end-to-end and cross-app concurrency/consistency behavior, and document frontend startup & test commands in `README.md`.
 
 ### Scope & Deliverables
+0. **Riva Stays `Tonight` Preset Refinement (`projects/riva-stays/`):**
+   - Update `StayPresets.tonight(nowUtc)` so clicking **Tonight** sets Check-in to the next bookable 15-minute UTC slot right now (`StayPresets.nextStart(nowUtc)`) and Check-out to **tomorrow at `12:00:00Z` (noon UTC)**, updating the corresponding `riva-stays` unit tests (`stay-search.spec.ts` / `app.component.spec.ts`).
 1. **Playwright E2E Suite (`riva_test/BookingClientTest/`):**
    - Self-contained Node/Playwright project (`package.json`, `playwright.config.ts`, spec files) targeting `http://localhost:4200` (Resource Timeline) and `http://localhost:4201` (Riva Stays).
    - **Test Scenarios (against real API + PostgreSQL):**

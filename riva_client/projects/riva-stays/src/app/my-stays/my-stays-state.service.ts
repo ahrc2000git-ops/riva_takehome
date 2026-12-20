@@ -7,7 +7,9 @@ import {
   BehaviorSubject,
   catchError,
   combineLatest,
+  defer,
   distinctUntilChanged,
+  EMPTY,
   map,
   Observable,
   of,
@@ -37,31 +39,37 @@ export class MyStaysStateService {
     private readonly bookingsApi: BookingsApiService,
     private readonly activeUserStore: ActiveUserStoreService,
   ) {
-    this.bookings$ = combineLatest([
-      this.activeUserStore.activeUser$.pipe(
-        map((user) => user?.userId ?? null),
-        distinctUntilChanged(),
-      ),
-      this.modeSubject.pipe(distinctUntilChanged()),
-      this.refreshSubject,
-    ]).pipe(
-      tap(() => this.errorSubject.next(null)),
-      switchMap(([userId, mode]) => {
-        if (userId === null) {
-          return of([]);
-        }
-        const request = mode === 'Active'
-          ? this.bookingsApi.getUserBookings(userId)
-          : this.bookingsApi.getPastBookings({ userId });
-        return request.pipe(
-          catchError((error: unknown) => {
-            this.errorSubject.next(ProblemDetailsErrorParser.parse(error as HttpErrorResponse));
+    this.bookings$ = defer(() => {
+      let previousScope: string | null = null;
+      return combineLatest([
+        this.activeUserStore.activeUser$.pipe(
+          map((user) => user?.userId ?? null),
+          distinctUntilChanged(),
+        ),
+        this.modeSubject.pipe(distinctUntilChanged()),
+        this.refreshSubject,
+      ]).pipe(
+        tap(() => this.errorSubject.next(null)),
+        switchMap(([userId, mode]) => {
+          const scope = `${userId ?? 'none'}:${mode}`;
+          const scopeChanged = scope !== previousScope;
+          previousScope = scope;
+          if (userId === null) {
             return of([]);
-          }),
-          startWith([]),
-        );
-      }),
-    );
+          }
+          const request = mode === 'Active'
+            ? this.bookingsApi.getUserBookings(userId)
+            : this.bookingsApi.getPastBookings({ userId });
+          const response = request.pipe(
+            catchError((error: unknown) => {
+              this.errorSubject.next(ProblemDetailsErrorParser.parse(error as HttpErrorResponse));
+              return EMPTY;
+            }),
+          );
+          return scopeChanged ? response.pipe(startWith([])) : response;
+        }),
+      );
+    });
   }
 
   /**

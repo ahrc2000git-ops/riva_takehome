@@ -1,5 +1,6 @@
-// Observable My Stays state tests for Active/Past endpoints, strict user scope, refresh, and stale-request cancellation.
+// Observable My Stays state tests for non-destructive refresh, strict scope clearing, errors, and stale-request cancellation.
 import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveUserStoreService, BookingsApiService } from 'booking-api';
@@ -118,6 +119,96 @@ describe('MyStaysStateService', () => {
     expect(emitted.at(-1)).toEqual([]);
     expect(getUserBookings).toHaveBeenCalledTimes(1);
     expect(getPastBookings).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
+  it('retains nonempty rows throughout a same-scope pending refresh and replaces them only on success', () => {
+    const emitted: BookingResponse[][] = [];
+    const subscription = service.bookings$.subscribe((value) => emitted.push(value));
+    activeUserSubject.next(users[0]);
+    const original = [createTestBooking({ bookingId: 'original-stay', bookedByUserId: 'user-1' })];
+    activeRequests[0].next(original);
+    activeRequests[0].complete();
+    expect(emitted).toEqual([[], [], original]);
+
+    service.refresh();
+    expect(activeRequests).toHaveLength(2);
+    expect(emitted,
+      'A same-scope pending refresh must not emit anything, including an empty scope').toEqual([[], [], original]);
+
+    const replacement = [createTestBooking({ bookingId: 'replacement-stay', bookedByUserId: 'user-1' })];
+    activeRequests[1].next(replacement);
+    activeRequests[1].complete();
+    expect(emitted).toEqual([[], [], original, replacement]);
+    subscription.unsubscribe();
+  });
+
+  it('publishes a normalized same-scope failure without wiping the last successful rows', () => {
+    const emitted: BookingResponse[][] = [];
+    const errors: Array<{ title: string; detail: string } | null> = [];
+    const subscription = service.bookings$.subscribe((value) => emitted.push(value));
+    const errorSubscription = service.errors$.subscribe((error) => errors.push(error));
+    activeUserSubject.next(users[0]);
+    const original = [createTestBooking({ bookingId: 'retained-stay', bookedByUserId: 'user-1' })];
+    activeRequests[0].next(original);
+    activeRequests[0].complete();
+    expect(emitted).toEqual([[], [], original]);
+
+    service.refresh();
+    expect(activeRequests).toHaveLength(2);
+    expect(emitted,
+      'A same-scope request that will fail must not emit anything while pending').toEqual([[], [], original]);
+    activeRequests[1].error(new HttpErrorResponse({
+      status: 503,
+      error: { title: 'Stays temporarily unavailable', detail: 'Exact API stays failure.' },
+    }));
+
+    expect(emitted, 'Failure must retain the exact prior emission sequence without an empty-list emission')
+      .toEqual([[], [], original]);
+    expect(errors.at(-1)).toMatchObject({
+      title: 'Stays temporarily unavailable', detail: 'Exact API stays failure.',
+    });
+    subscription.unsubscribe();
+    errorSubscription.unsubscribe();
+  });
+
+  it('clears loaded rows immediately on real user and mode changes before replacement responses arrive', () => {
+    const emitted: BookingResponse[][] = [];
+    const subscription = service.bookings$.subscribe((value) => emitted.push(value));
+    activeUserSubject.next(users[0]);
+    const adaActive = [createTestBooking({ bookingId: 'ada-active', bookedByUserId: 'user-1' })];
+    activeRequests[0].next(adaActive);
+    activeRequests[0].complete();
+
+    activeUserSubject.next(users[1]);
+    expect(emitted).toEqual([[], [], adaActive, []]);
+    const graceActive = [createTestBooking({ bookingId: 'grace-active', bookedByUserId: 'user-2' })];
+    activeRequests[1].next(graceActive);
+    activeRequests[1].complete();
+    expect(emitted).toEqual([[], [], adaActive, [], graceActive]);
+
+    service.setMode('Past');
+    expect(emitted).toEqual([[], [], adaActive, [], graceActive, []]);
+    expect(getPastBookings).toHaveBeenLastCalledWith({ userId: 'user-2' });
+    const past = [createTestBooking({ bookingId: 'grace-past', bookedByUserId: 'user-2' }, 'Past')];
+    pastRequests[0].next(past);
+    pastRequests[0].complete();
+    expect(emitted).toEqual([[], [], adaActive, [], graceActive, [], past]);
+    subscription.unsubscribe();
+  });
+
+  it('keeps a newly selected failed scope empty instead of resurrecting the prior user rows', () => {
+    const emitted: BookingResponse[][] = [];
+    const subscription = service.bookings$.subscribe((value) => emitted.push(value));
+    activeUserSubject.next(users[0]);
+    const privateAdaStay = [createTestBooking({ bookingId: 'private-ada-stay', bookedByUserId: 'user-1' })];
+    activeRequests[0].next(privateAdaStay);
+    activeRequests[0].complete();
+
+    activeUserSubject.next(users[1]);
+    expect(emitted).toEqual([[], [], privateAdaStay, []]);
+    activeRequests[1].error(new HttpErrorResponse({ status: 500, error: { title: 'Failed', detail: 'Scope failed.' } }));
+    expect(emitted).toEqual([[], [], privateAdaStay, []]);
     subscription.unsubscribe();
   });
 });

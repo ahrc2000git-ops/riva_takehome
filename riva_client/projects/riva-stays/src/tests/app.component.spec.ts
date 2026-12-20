@@ -49,6 +49,34 @@ function finderValues(fixture: ComponentFixture<AppComponent>): string[] {
     (fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLSelectElement).value);
 }
 
+/** Reads the four editable values from the open native Reserve dialog. Inputs: composed app fixture. Output: modal check-in date/time and check-out date/time. */
+function reserveValues(fixture: ComponentFixture<AppComponent>): string[] {
+  const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement | null;
+  expect(dialog, 'Expected the native Reserve dialog').not.toBeNull();
+  return ['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime'].map((name) =>
+    (dialog!.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLSelectElement).value);
+}
+
+/** Edits one modal-local control without touching the outer finder. Inputs: composed fixture, control name, and value. Output: detected Reserve edit. */
+function setReserveControl(fixture: ComponentFixture<AppComponent>, name: string, value: string): void {
+  const control = fixture.nativeElement.querySelector(`dialog [name="${name}"]`) as HTMLInputElement | HTMLSelectElement | null;
+  expect(control, `Missing Reserve control ${name}`).not.toBeNull();
+  control!.value = value;
+  control!.dispatchEvent(new Event('input', { bubbles: true }));
+  control!.dispatchEvent(new Event('change', { bubbles: true }));
+  fixture.detectChanges();
+}
+
+/** Opens Reserve from one currently rendered room card. Inputs: composed fixture and API room ID. Output: detected open dialog without a POST. */
+function openReserveFor(fixture: ComponentFixture<AppComponent>, roomId = 'room-1'): void {
+  const card = fixture.nativeElement.querySelector(`[data-testid="suite-card"][data-room-id="${roomId}"]`) as HTMLElement | null;
+  expect(card, `Expected a rendered card for ${roomId}`).not.toBeNull();
+  const book = Array.from(card!.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+    .find((button) => button.textContent?.trim() === 'Book Stay');
+  book!.click();
+  fixture.detectChanges();
+}
+
 /** Lists rendered cards in DOM/API order. Inputs: rendered fixture. Output: stable API room identifiers. */
 function visibleRoomIds(fixture: ComponentFixture<AppComponent>): string[] {
   return Array.from(fixture.nativeElement.querySelectorAll('[data-testid="suite-card"]') as NodeListOf<HTMLElement>)
@@ -108,6 +136,24 @@ describe('AppComponent', () => {
     flushOccupancy(occupancy);
     flushScoped(scoped);
     fixture.detectChanges();
+  }
+
+  /** Starts the app once and awaits Angular stabilization after asynchronous startup responses, with no final manual detection. Inputs: API fixtures. Output: stabilized zoneless DOM. */
+  async function renderAppWithoutFinalDetection(
+    roomResponse: RoomResponse[] = rooms,
+    occupancy: BookingResponse[] = [],
+    scoped: BookingResponse[] = [],
+  ): Promise<void> {
+    fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    http.expectOne(USERS_URL).flush(users);
+    await fixture.whenStable();
+    http.expectOne(ROOMS_URL).flush({
+      items: roomResponse, page: 1, pageSize: 50, totalCount: roomResponse.length, totalPages: 1,
+    });
+    flushOccupancy(occupancy);
+    flushScoped(scoped);
+    await fixture.whenStable();
   }
 
   /** Changes the shared active user and completes its scoped replacement. Inputs: user ID and response. Output: detected new scope. */
@@ -189,6 +235,40 @@ describe('AppComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Jump to Next Available Window');
   });
 
+  it('renders initial blank-finder cards and native placeholders after asynchronous startup without a final detection hack', async () => {
+    await renderAppWithoutFinalDetection();
+
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-2']);
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    for (const name of ['checkInTime', 'checkOutTime']) {
+      const select = fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLSelectElement;
+      expect(select.value).toBe('');
+      expect(select.options[0].textContent).toBe('Select time');
+      expect(select.options[0].selected).toBe(true);
+      expect(select.selectedOptions[0]).toBe(select.options[0]);
+    }
+  });
+
+  it('updates the visible scoped-stay DOM after an asynchronous user-scope response without another click', async () => {
+    const adasStay = createTestBooking({ bookingId: 'ada-visible', roomName: 'North', bookedByUserId: 'user-1' });
+    renderApp(rooms, [], [adasStay]);
+    primaryView('My Stays').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('North');
+
+    const select = fixture.nativeElement.querySelector('select[name="activeUser"]') as HTMLSelectElement;
+    select.value = 'user-2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+    flushScoped([createTestBooking({ bookingId: 'grace-visible', roomName: 'South', bookedByUserId: 'user-2' })]);
+    await fixture.whenStable();
+
+    const ids = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="stay-card"]') as NodeListOf<HTMLElement>)
+      .map((card) => card.dataset['bookingId']);
+    expect(ids).toEqual(['grace-visible']);
+    expect(fixture.nativeElement.textContent).toContain('South');
+  });
+
   it('renders every partial remaining-Today window and omits an unavailable room with a singular subtle count', () => {
     renderApp(rooms, [
       busy('room-1', '2026-12-17T11:00:00Z', '2026-12-17T12:00:00Z', 'Secret Ada'),
@@ -249,6 +329,33 @@ describe('AppComponent', () => {
     options = Array.from((fixture.nativeElement.querySelector('[name="checkInTime"]') as HTMLSelectElement).options);
     expect(options.filter((option) => option.value !== '').every((option) => !option.disabled)).toBe(true);
     expect(options.filter((option) => option.value !== '')).toHaveLength(96);
+  });
+
+  it('keeps finder native values, selected options, and blank placeholders aligned through edits, presets, and reset', () => {
+    renderApp();
+    setRange(fixture, '2026-12-18', '10:15', '2026-12-18', '14:30');
+    for (const [name, expected] of [['checkInTime', '10:15'], ['checkOutTime', '14:30']] as const) {
+      const select = fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLSelectElement;
+      expect(select.value).toBe(expected);
+      expect(select.selectedOptions[0]?.value).toBe(expected);
+      expect(Array.from(select.options).filter((option) => option.selected)).toHaveLength(1);
+    }
+
+    buttonWithLabel(fixture, 'Day-Use · 4h').click();
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-17', '14:15']);
+    expect((fixture.nativeElement.querySelector('[name="checkOutTime"]') as HTMLSelectElement).selectedOptions[0]?.value)
+      .toBe('14:15');
+
+    for (const name of ['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime']) {
+      setControl(fixture, name, '');
+    }
+    for (const name of ['checkInTime', 'checkOutTime']) {
+      const select = fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLSelectElement;
+      expect(select.value).toBe('');
+      expect(select.options[0].selected).toBe(true);
+      expect(select.selectedOptions[0]).toBe(select.options[0]);
+    }
   });
 
   it('keeps partial or ineligible nonblank values quiet and never falls back to implicit Today', () => {
@@ -464,6 +571,180 @@ describe('AppComponent', () => {
     http.expectNone((candidate) => candidate.url === OCCUPANCY_URL && candidate.method === 'GET');
   });
 
+  it('opens an explicit partially occupied card with every exact outer value, never an earliest-open redirect', () => {
+    renderApp(rooms, [busy('room-1', '2026-12-18T11:00:00Z', '2026-12-18T12:00:00Z')]);
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '14:00');
+    openReserveFor(fixture);
+
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+    const reserve = fixture.debugElement.query(By.directive(ReserveDialogComponent)).componentInstance as ReserveDialogComponent;
+    expect(reserve.openWindows).toEqual([
+      { startUtc: '2026-12-18T10:00:00Z', endUtc: '2026-12-18T11:00:00Z' },
+      { startUtc: '2026-12-18T12:00:00Z', endUtc: '2026-12-18T14:00:00Z' },
+    ]);
+  });
+
+  it('synchronizes manual and preset explicit selections one-way while quiet edits retain submittable modal values', () => {
+    renderApp();
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '14:00');
+    openReserveFor(fixture);
+    setRange(fixture, '2026-12-18', '16:00', '2026-12-18', '18:00');
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '16:00', '2026-12-18', '18:00']);
+
+    const modalCheckIn = fixture.nativeElement.querySelector('dialog [name="checkInTime"]') as HTMLSelectElement;
+    modalCheckIn.value = '16:30';
+    modalCheckIn.dispatchEvent(new Event('input', { bubbles: true }));
+    modalCheckIn.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '16:00', '2026-12-18', '18:00']);
+
+    setControl(fixture, 'checkInTime', '');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect((fixture.nativeElement.querySelector('dialog') as HTMLDialogElement).open).toBe(true);
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '16:30', '2026-12-18', '18:00']);
+    setRange(fixture, '2026-12-18', '18:00', '2026-12-18', '16:00');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '16:30', '2026-12-18', '18:00']);
+
+    buttonWithLabel(fixture, 'Tonight').click();
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['2026-12-17', '15:00', '2026-12-18', '11:00']);
+    expect(reserveValues(fixture)).toEqual(['2026-12-17', '15:00', '2026-12-18', '11:00']);
+  });
+
+  it('synchronizes a fixed open suite back to implicit earliest-open prefill on an all-blank return', () => {
+    renderApp(rooms, [busy('room-1', '2026-12-17T11:00:00Z', '2026-12-17T12:00:00Z')]);
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '14:00');
+    openReserveFor(fixture);
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+
+    for (const name of ['checkOutTime', 'checkOutDate', 'checkInTime', 'checkInDate']) {
+      setControl(fixture, name, '');
+    }
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(reserveValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-17', '11:00']);
+    const reserve = fixture.debugElement.query(By.directive(ReserveDialogComponent)).componentInstance as ReserveDialogComponent;
+    expect(reserve.room.roomId).toBe('room-1');
+    expect((fixture.nativeElement.querySelector('dialog') as HTMLDialogElement).open).toBe(true);
+  });
+
+  it('re-prefills the same explicit range after local edits and quiet invalid finder states without reopening', () => {
+    renderApp(rooms, [busy('room-1', '2026-12-18T11:00:00Z', '2026-12-18T12:00:00Z')]);
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '14:00');
+    openReserveFor(fixture);
+    const reserve = fixture.debugElement.query(By.directive(ReserveDialogComponent)).componentInstance as ReserveDialogComponent;
+    const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+    const reopen = vi.spyOn(reserve, 'open');
+    setReserveControl(fixture, 'checkInTime', '10:30');
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '10:30', '2026-12-18', '14:00']);
+
+    fixture.componentInstance.nowUtc = '2026-12-17T10:08:44Z';
+    fixture.detectChanges();
+    selectUser('user-2');
+    buttonWithLabel(fixture, 'Refresh').click();
+    http.expectOne(ROOMS_URL).flush({
+      items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1,
+    });
+    flushOccupancy([busy('room-1', '2026-12-18T11:00:00Z', '2026-12-18T12:00:00Z')]);
+    flushScoped();
+    fixture.detectChanges();
+    expect(reserveValues(fixture), 'Clock, user, and occupancy-only changes must preserve modal-local edits')
+      .toEqual(['2026-12-18', '10:30', '2026-12-18', '14:00']);
+
+    setControl(fixture, 'checkInTime', '');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '10:30', '2026-12-18', '14:00']);
+    setRange(fixture, '2026-12-16', '10:00', '2026-12-16', '14:00');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '10:30', '2026-12-18', '14:00']);
+
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '14:00');
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+    expect(reserveValues(fixture), 'Returning to the authoritative explicit range must replace local edits')
+      .toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+    expect(dialog.open).toBe(true);
+    expect(reserve.room.roomId).toBe('room-1');
+    expect(fixture.debugElement.query(By.directive(ReserveDialogComponent)).componentInstance).toBe(reserve);
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it('re-prefills the same implicit Today selection after local edits and quiet invalid finder states without reopening', () => {
+    renderApp(rooms, [busy('room-1', '2026-12-17T11:00:00Z', '2026-12-17T12:00:00Z')]);
+    openReserveFor(fixture);
+    const reserve = fixture.debugElement.query(By.directive(ReserveDialogComponent)).componentInstance as ReserveDialogComponent;
+    const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+    const reopen = vi.spyOn(reserve, 'open');
+    expect(reserveValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-17', '11:00']);
+    setReserveControl(fixture, 'checkInTime', '10:30');
+
+    fixture.componentInstance.nowUtc = '2026-12-17T10:08:44Z';
+    fixture.detectChanges();
+    selectUser('user-2');
+    buttonWithLabel(fixture, 'Refresh').click();
+    http.expectOne(ROOMS_URL).flush({
+      items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1,
+    });
+    flushOccupancy([busy('room-1', '2026-12-17T11:00:00Z', '2026-12-17T12:00:00Z')]);
+    flushScoped();
+    fixture.detectChanges();
+    expect(reserveValues(fixture), 'Clock, user, and occupancy-only changes must preserve modal-local edits')
+      .toEqual(['2026-12-17', '10:30', '2026-12-17', '11:00']);
+
+    setControl(fixture, 'checkInDate', '2026-12-18');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(reserveValues(fixture)).toEqual(['2026-12-17', '10:30', '2026-12-17', '11:00']);
+    setRange(fixture, '2026-12-16', '10:00', '2026-12-16', '14:00');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+    expect(reserveValues(fixture)).toEqual(['2026-12-17', '10:30', '2026-12-17', '11:00']);
+
+    for (const name of ['checkOutTime', 'checkOutDate', 'checkInTime', 'checkInDate']) {
+      setControl(fixture, name, '');
+    }
+    expect(finderValues(fixture)).toEqual(['', '', '', '']);
+    expect(reserveValues(fixture), 'Returning to all blank must restore implicit earliest-open prefill')
+      .toEqual(['2026-12-17', '10:15', '2026-12-17', '11:00']);
+    expect(dialog.open).toBe(true);
+    expect(reserve.room.roomId).toBe('room-1');
+    expect(fixture.debugElement.query(By.directive(ReserveDialogComponent)).componentInstance).toBe(reserve);
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it('applies Jump to Next Available Window to the open fixed suite as an exact explicit selection', () => {
+    renderApp(rooms, rooms.map((room) =>
+      busy(room.roomId, '2026-12-18T10:00:00Z', '2026-12-18T12:00:00Z')));
+    setRange(fixture, '2026-12-18', '13:00', '2026-12-18', '14:00');
+    openReserveFor(fixture);
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '12:00');
+    expect(visibleRoomIds(fixture)).toEqual([]);
+
+    buttonWithLabel(fixture, 'Jump to Next Available Window').click();
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '12:00', '2026-12-18', '14:00']);
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '12:00', '2026-12-18', '14:00']);
+    const reserve = fixture.debugElement.query(By.directive(ReserveDialogComponent)).componentInstance as ReserveDialogComponent;
+    expect(reserve.room.roomId).toBe('room-1');
+  });
+
+  it('isolates modal-local edits from the finder and uses fresh current outer values on reopen', () => {
+    renderApp();
+    setRange(fixture);
+    openReserveFor(fixture);
+    const modalCheckIn = fixture.nativeElement.querySelector('dialog [name="checkInTime"]') as HTMLSelectElement;
+    modalCheckIn.value = '10:30';
+    modalCheckIn.dispatchEvent(new Event('input', { bubbles: true }));
+    modalCheckIn.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+
+    buttonWithLabel(fixture, 'Keep Searching').click();
+    fixture.detectChanges();
+    setControl(fixture, 'checkOutTime', '15:00');
+    openReserveFor(fixture);
+    expect(reserveValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '15:00']);
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '15:00']);
+  });
+
   it('opens Reserve from blank outer controls with the implicit range and earliest open window, then refreshes without filling the finder', () => {
     const originalOccupancy = busy('room-1', '2026-12-17T11:00:00Z', '2026-12-17T12:00:00Z');
     renderApp(rooms, [originalOccupancy]);
@@ -511,6 +792,79 @@ describe('AppComponent', () => {
     ]);
   });
 
+  it.each([
+    { dismissal: 'Keep Searching' },
+    { dismissal: 'Escape followed by native close' },
+    { dismissal: 'outside pointer fallback' },
+  ])('preserves cards and finder values while clearing parent Reserve state after $dismissal', ({ dismissal }) => {
+    renderApp();
+    setRange(fixture);
+    const beforeCards = visibleRoomIds(fixture);
+    const beforeFinder = finderValues(fixture);
+    openReserveFor(fixture);
+    const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+
+    if (dismissal === 'Keep Searching') {
+      buttonWithLabel(fixture, dismissal).click();
+    } else if (dismissal === 'Escape followed by native close') {
+      const cancel = new Event('cancel', { bubbles: true, cancelable: true });
+      dialog.dispatchEvent(cancel);
+      expect(cancel.defaultPrevented).toBe(false);
+      dialog.close();
+    } else {
+      vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 300, 300));
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+      document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 0, clientY: 0 }));
+    }
+    fixture.detectChanges();
+
+    expect(dialog.open).toBe(false);
+    expect(fixture.componentInstance.reserveRoom).toBeNull();
+    expect(fixture.componentInstance.reserveRange).toBeNull();
+    expect(fixture.componentInstance.reserveOpenWindows).toEqual([]);
+    expect(finderValues(fixture)).toEqual(beforeFinder);
+    expect(visibleRoomIds(fixture)).toEqual(beforeCards);
+    http.expectNone((request) => request.method === 'POST' || request.method === 'GET');
+  });
+
+  it('keeps pending creation guarded, then closes once and applies refreshed availability without a transient card wipe', () => {
+    renderApp();
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '14:00');
+    openReserveFor(fixture);
+    buttonWithLabel(fixture, 'Reserve Suite').click();
+    const post = http.expectOne((request) => request.method === 'POST' && request.url === OCCUPANCY_URL);
+    expect(post.request.body).toEqual({
+      roomId: 'room-1', userId: 'user-1',
+      startUtc: '2026-12-18T10:00:00Z', endUtc: '2026-12-18T14:00:00Z',
+    });
+    buttonWithLabel(fixture, 'Keep Searching').click();
+    const cancel = new Event('cancel', { cancelable: true });
+    (fixture.nativeElement.querySelector('dialog') as HTMLDialogElement).dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(fixture.componentInstance.reserveRoom?.roomId).toBe('room-1');
+
+    post.flush(createTestBooking({
+      bookingId: 'created-stay', roomId: 'room-1', bookedByUserId: 'user-1',
+      startUtc: '2026-12-18T10:00:00Z', endUtc: '2026-12-18T14:00:00Z',
+    }), { status: 201, statusText: 'Created' });
+    fixture.detectChanges();
+    const occupancyRefresh = http.expectOne((request) => request.method === 'GET' && request.url === OCCUPANCY_URL);
+    expect(occupancyRefresh.request.params.keys()).toEqual([]);
+    const staysRefresh = http.expectOne(`${USERS_URL}/user-1/bookings`);
+    http.expectNone(ROOMS_URL);
+
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-2']);
+    expect(fixture.componentInstance.reserveRoom).toBeNull();
+    expect(fixture.nativeElement.querySelector('dialog')).toBeNull();
+
+    occupancyRefresh.flush([busy('room-1', '2026-12-18T10:00:00Z', '2026-12-18T14:00:00Z')]);
+    staysRefresh.flush([]);
+    fixture.detectChanges();
+    expect(visibleRoomIds(fixture)).toEqual(['room-2']);
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+  });
+
   it('refreshes unfiltered occupancy and hidden My Stays after creation while retaining finder values', () => {
     renderApp();
     setRange(fixture);
@@ -527,6 +881,46 @@ describe('AppComponent', () => {
     expect((fixture.nativeElement.querySelector('[name="checkOutTime"]') as HTMLSelectElement).value).toBe('14:00');
   });
 
+  it('keeps cancellation siblings visible during refresh and after the cancelled row is removed', () => {
+    const cancelled = createTestBooking({
+      bookingId: 'cancelled-stay', roomId: 'room-1', roomName: 'North',
+      startUtc: '2026-12-19T10:00:00Z', endUtc: '2026-12-19T11:00:00Z',
+      slots: [createTestSlot({ startUtc: '2026-12-19T10:00:00Z', endUtc: '2026-12-19T11:00:00Z' })],
+    });
+    const sibling = createTestBooking({
+      bookingId: 'unaffected-sibling', roomId: 'room-2', roomName: 'South',
+      startUtc: '2026-12-20T10:00:00Z', endUtc: '2026-12-20T11:00:00Z',
+      slots: [createTestSlot({ bookingSlotId: 'sibling-slot', startUtc: '2026-12-20T10:00:00Z', endUtc: '2026-12-20T11:00:00Z' })],
+    });
+    renderApp(rooms, [], [cancelled, sibling]);
+    primaryView('My Stays').click();
+    fixture.detectChanges();
+    const cancelledCard = fixture.nativeElement.querySelector('[data-booking-id="cancelled-stay"]') as HTMLElement;
+    (Array.from(cancelledCard.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.trim() === 'Cancel Entire Stay'))!.click();
+    fixture.detectChanges();
+    buttonWithLabel(fixture, 'Cancel Booking').click();
+    http.expectOne(`${OCCUPANCY_URL}/cancelled-stay`).flush(null, { status: 204, statusText: 'No Content' });
+    const occupancyRefresh = http.expectOne((request) => request.method === 'GET' && request.url === OCCUPANCY_URL);
+    const staysRefresh = http.expectOne(`${USERS_URL}/user-1/bookings`);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.scopedBookings.map((booking) => booking.bookingId)).toEqual([
+      'cancelled-stay', 'unaffected-sibling',
+    ]);
+    expect(Array.from(fixture.nativeElement.querySelectorAll('[data-testid="stay-card"]') as NodeListOf<HTMLElement>)
+      .map((card) => card.dataset['bookingId'])).toEqual(['cancelled-stay', 'unaffected-sibling']);
+    expect(fixture.nativeElement.querySelector('.stay-list')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('No stays in this view.');
+
+    occupancyRefresh.flush([]);
+    staysRefresh.flush([sibling]);
+    fixture.detectChanges();
+    expect(Array.from(fixture.nativeElement.querySelectorAll('[data-testid="stay-card"]') as NodeListOf<HTMLElement>)
+      .map((card) => card.dataset['bookingId'])).toEqual(['unaffected-sibling']);
+    expect(fixture.nativeElement.textContent).toContain('South');
+  });
+
   it('uses the same two-view refresh after shared cancellation completion', () => {
     renderApp();
     primaryView('My Stays').click();
@@ -538,6 +932,63 @@ describe('AppComponent', () => {
     flushScoped([]);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="load-error"]')).toBeNull();
+  });
+
+  it('refreshes exactly rooms, unfiltered occupancy, and the current hidden My Stays scope from the top bar', async () => {
+    const originalStay = createTestBooking({ bookingId: 'original-scope', bookedByUserId: 'user-2' });
+    renderApp();
+    selectUser('user-2', [originalStay]);
+    setRange(fixture, '2026-12-18', '10:00', '2026-12-18', '14:00');
+    const refresh = buttonWithLabel(fixture, 'Refresh');
+    expect(refresh.type).toBe('button');
+    expect(refresh.textContent?.trim()).toBe('Refresh');
+
+    refresh.click();
+    const roomsRefresh = http.expectOne(ROOMS_URL);
+    const occupancyRefresh = http.expectOne((request) => request.method === 'GET' && request.url === OCCUPANCY_URL);
+    const staysRefresh = http.expectOne(`${USERS_URL}/user-2/bookings`);
+    expect(occupancyRefresh.request.params.keys()).toEqual([]);
+    http.expectNone(USERS_URL);
+    await fixture.whenStable();
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-2']);
+    expect(fixture.componentInstance.scopedBookings).toEqual([originalStay]);
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+
+    const east = { roomId: 'room-3', roomName: 'East' };
+    const refreshedStay = createTestBooking({ bookingId: 'refreshed-scope', bookedByUserId: 'user-2' });
+    roomsRefresh.flush({ items: [...rooms, east], page: 1, pageSize: 50, totalCount: 3, totalPages: 1 });
+    occupancyRefresh.flush([busy('room-2', '2026-12-18T10:00:00Z', '2026-12-18T14:00:00Z')]);
+    staysRefresh.flush([refreshedStay]);
+    await fixture.whenStable();
+
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-3']);
+    expect(fixture.nativeElement.querySelector('[data-room-id="room-3"]')?.textContent).toContain('The East Suite');
+    expect(fixture.componentInstance.scopedBookings).toEqual([refreshedStay]);
+    expect(finderValues(fixture)).toEqual(['2026-12-18', '10:00', '2026-12-18', '14:00']);
+  });
+
+  it('clears a successful asynchronous retry banner and renders its rooms without manual final detection', async () => {
+    fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    http.expectOne(USERS_URL).flush(users);
+    flushScoped([]);
+    http.expectOne(ROOMS_URL).flush(
+      { title: 'Rooms unavailable', detail: 'Exact rooms retry detail.' },
+      { status: 503, statusText: 'Unavailable' },
+    );
+    flushOccupancy([]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="load-error"]')?.textContent)
+      .toContain('Exact rooms retry detail.');
+
+    buttonWithLabel(fixture, 'Retry').click();
+    await fixture.whenStable();
+    http.expectOne(ROOMS_URL).flush({
+      items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1,
+    });
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[data-testid="load-error"]')).toBeNull();
+    expect(visibleRoomIds(fixture)).toEqual(['room-1', 'room-2']);
   });
 
   it.each([

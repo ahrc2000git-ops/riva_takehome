@@ -53,12 +53,16 @@ export class AppComponent implements OnInit, OnDestroy {
   reserveRoom: RoomResponse | null = null;
   reserveRange: UtcInterval | null = null;
   reserveOpenWindows: UtcInterval[] = [];
+  reservePrefillMode: 'explicit' | 'implicit-today' = 'implicit-today';
+  reserveSynchronizationRevision = 0;
 
   @ViewChild(ReserveDialogComponent)
   private reserveDialog?: ReserveDialogComponent;
 
   private readonly subscriptions = new Subscription();
   private lastFailedOperation: 'users' | 'rooms' | 'occupancy' | 'stays' | null = null;
+  private lastFinderSelectionKey = JSON.stringify(['', '', '', '']);
+  private finderSelectionRevision = 0;
 
   /**
    * Creates the shell with shared stores/endpoints and a deterministic app clock without initial HTTP calls.
@@ -83,9 +87,11 @@ export class AppComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.subscriptions.add(this.activeUserStore.activeUser$.subscribe((user) => {
       this.activeUser = user;
+      this.changeDetector.markForCheck();
     }));
     this.subscriptions.add(this.myStaysState.bookings$.subscribe((bookings) => {
       this.scopedBookings = bookings;
+      this.changeDetector.markForCheck();
     }));
     this.subscriptions.add(this.myStaysState.errors$.subscribe((error) => {
       if (error !== null) {
@@ -96,6 +102,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }));
     this.subscriptions.add(this.clock.clockUtc$.subscribe((now) => {
       this.nowUtc = now.toISOString();
+      this.changeDetector.markForCheck();
     }));
     this.loadUsers();
     this.loadRooms();
@@ -145,6 +152,7 @@ export class AppComponent implements OnInit, OnDestroy {
   ): void {
     this[control] = (event.target as HTMLInputElement | HTMLSelectElement).value;
     this.jumpFeedback = '';
+    this.trackFinderSelectionTransition();
   }
 
   /**
@@ -283,7 +291,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Opens Reserve with the clicked card's exact effective range and open windows, including blank-control Today cards.
+   * Opens Reserve with the clicked card's exact effective range, mode, and current open windows.
    * Inputs: renderable suite card model. Output: captured modal inputs and no POST until explicit submission.
    */
   openReserve(suite: SuiteAvailability): void {
@@ -294,8 +302,29 @@ export class AppComponent implements OnInit, OnDestroy {
     this.reserveRoom = suite.room;
     this.reserveRange = range;
     this.reserveOpenWindows = suite.openWindows;
+    this.reservePrefillMode = this.allFinderControlsBlank ? 'implicit-today' : 'explicit';
+    this.reserveSynchronizationRevision = this.finderSelectionRevision;
     this.changeDetector.detectChanges();
     this.reserveDialog?.open();
+  }
+
+  /**
+   * Clears all parent Reserve state after any idle native or programmatic close without reloading finder data.
+   * Inputs: child close notification; payload is not needed. Output: idempotently cleared modal state and scheduled DOM update.
+   */
+  onReserveClosed(): void {
+    this.clearReserveState();
+    this.changeDetector.markForCheck();
+  }
+
+  /**
+   * Reloads exactly rooms, unfiltered occupancy, and the current scoped stays without touching users or finder values.
+   * Inputs: top-bar Refresh activation. Output: three independent non-destructive API refreshes.
+   */
+  refreshAll(): void {
+    this.loadRooms();
+    this.loadOccupancy();
+    this.myStaysState.refresh();
   }
 
   /**
@@ -329,9 +358,8 @@ export class AppComponent implements OnInit, OnDestroy {
    * Inputs: created response is not needed. Output: two coordinated API refreshes while finder values remain intact.
    */
   onBookingCreated(): void {
-    this.reserveRoom = null;
-    this.reserveRange = null;
-    this.reserveOpenWindows = [];
+    this.clearReserveState();
+    this.changeDetector.markForCheck();
     this.refreshAfterMutation();
   }
 
@@ -375,6 +403,71 @@ export class AppComponent implements OnInit, OnDestroy {
     this.checkInTime = range.startUtc.slice(11, 16);
     this.checkOutDate = range.endUtc.slice(0, 10);
     this.checkOutTime = range.endUtc.slice(11, 16);
+    this.trackFinderSelectionTransition();
+  }
+
+  /**
+   * Records every distinct finder control state, including quiet partial and ineligible states.
+   * Inputs: the four current finder values. Output: a monotonic transition revision and valid-selection synchronization;
+   * duplicate native input/change events and non-finder updates leave the revision unchanged.
+   */
+  private trackFinderSelectionTransition(): void {
+    const selectionKey = JSON.stringify([
+      this.checkInDate, this.checkInTime, this.checkOutDate, this.checkOutTime,
+    ]);
+    if (selectionKey === this.lastFinderSelectionKey) {
+      return;
+    }
+    this.lastFinderSelectionKey = selectionKey;
+    this.finderSelectionRevision++;
+    this.synchronizeOpenReserve();
+  }
+
+  /**
+   * Synchronizes an open fixed-suite dialog only for a new complete eligible or all-blank selection.
+   * Inputs: current finder controls, fixed room, and live occupancy. Output: exact range/mode and current open windows;
+   * partial, ineligible, and zero-duration states retain the last valid editable modal values.
+   */
+  private synchronizeOpenReserve(): void {
+    if (this.reserveRoom === null) {
+      return;
+    }
+    const range = this.effectiveRange;
+    if (range === null || Date.parse(range.endUtc) <= Date.parse(range.startUtc)) {
+      return;
+    }
+    const mode = this.allFinderControlsBlank ? 'implicit-today' : 'explicit';
+    this.reserveRange = range;
+    this.reservePrefillMode = mode;
+    this.reserveSynchronizationRevision = this.finderSelectionRevision;
+    this.reserveOpenWindows = StayAvailability.openWindows(
+      this.reserveRoom.roomId, range, this.activeBookings,
+    );
+  }
+
+  /**
+   * Recomputes only open-window context after occupancy changes, leaving authoritative range and modal edits untouched.
+   * Inputs: fixed room/range and newly loaded active bookings. Output: current live open windows for the open dialog.
+   */
+  private refreshReserveOpenWindows(): void {
+    if (this.reserveRoom === null || this.reserveRange === null) {
+      return;
+    }
+    this.reserveOpenWindows = StayAvailability.openWindows(
+      this.reserveRoom.roomId, this.reserveRange, this.activeBookings,
+    );
+  }
+
+  /**
+   * Clears every piece of parent-owned Reserve state using one idempotent close path.
+   * Inputs: none. Output: no fixed room, range, windows, or stale prefill discriminator remains active.
+   */
+  private clearReserveState(): void {
+    this.reserveRoom = null;
+    this.reserveRange = null;
+    this.reserveOpenWindows = [];
+    this.reservePrefillMode = 'implicit-today';
+    this.reserveSynchronizationRevision = 0;
   }
 
   /**
@@ -422,6 +515,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.subscriptions.add(this.bookingsApi.getActiveBookings().subscribe({
       next: (bookings) => {
         this.activeBookings = bookings;
+        this.refreshReserveOpenWindows();
         this.clearLoadError('occupancy');
       },
       error: (error: unknown) => this.setLoadError(
@@ -452,6 +546,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.loadError = null;
       this.lastFailedOperation = null;
     }
+    this.changeDetector.markForCheck();
   }
 
   /**

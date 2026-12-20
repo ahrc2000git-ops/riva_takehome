@@ -1,4 +1,5 @@
-// Native Reserve dialog tests for remaining-Today prefill, ungated creation, pending safety, ProblemDetails, privacy, and retry.
+// Native Reserve dialog tests for template documentation, prefill, ungated creation, pending safety, ProblemDetails, privacy, and retry.
+/// <reference types="vite/client" />
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
@@ -17,6 +18,11 @@ const NOW = '2026-12-17T10:07:44Z';
 const SELECTED: UtcInterval = {
   startUtc: '2026-12-18T13:00:00Z', endUtc: '2026-12-18T15:00:00Z',
 };
+const reserveDialogTemplates = import.meta.glob('../app/reserve/reserve-dialog.component.html', {
+  eager: true,
+  import: 'default',
+  query: '?raw',
+}) as Record<string, string>;
 
 /** Sets one Reserve control, adding a programmatic off-grid option where necessary. Inputs: fixture, name, value. Output: detected edited dialog. */
 function setControl(fixture: ComponentFixture<ReserveDialogComponent>, name: string, value: string): void {
@@ -44,10 +50,16 @@ describe('ReserveDialogComponent', () => {
   let createResponse: Subject<BookingResponse>;
   let activeUser: UserResponse;
 
-  /** Renders and opens the native dialog with deterministic room/user/range inputs. Inputs: selected range and displayed open windows. Output: detected modal. */
-  function render(selectedRange: UtcInterval = SELECTED, openWindows: UtcInterval[] = [selectedRange]): void {
+  /** Renders and opens the native dialog with deterministic room/user/range/mode inputs. Inputs: selected range, displayed windows, and explicit/implicit discriminator. Output: detected modal. */
+  function render(
+    selectedRange: UtcInterval = SELECTED,
+    openWindows: UtcInterval[] = [selectedRange],
+    prefillMode: 'explicit' | 'implicit-today' = 'implicit-today',
+  ): void {
     fixture = TestBed.createComponent(ReserveDialogComponent);
     component = fixture.componentInstance;
+    // Initialize the discriminator before opening; subsequent synchronization tests update it at the component boundary.
+    Object.assign(component, { prefillMode });
     fixture.componentRef.setInput('room', createTestRooms()[0]);
     fixture.componentRef.setInput('activeUser', activeUser);
     fixture.componentRef.setInput('selectedRange', selectedRange);
@@ -66,6 +78,12 @@ describe('ReserveDialogComponent', () => {
       imports: [ReserveDialogComponent],
       providers: [{ provide: BookingsApiService, useValue: { createBooking } }],
     });
+  });
+
+  it('begins the HTML template with a summary comment documenting the native Reserve dialog', () => {
+    const template = reserveDialogTemplates['../app/reserve/reserve-dialog.component.html'];
+    expect(template).toBeDefined();
+    expect(template).toMatch(/^<!--\s*Native Reserve dialog\b[\s\S]*?-->/);
   });
 
   it('opens a native accessible dialog with the fixed API suite and no redundant dialog ARIA', () => {
@@ -95,6 +113,89 @@ describe('ReserveDialogComponent', () => {
     const later = { startUtc: '2026-12-17T12:00:00Z', endUtc: '2026-12-18T00:00:00Z' };
     render(implicitToday, [later, earliest]);
     expect(controlValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-17', '11:00']);
+  });
+
+  it.each([
+    {
+      occupancy: 'partial occupancy with earlier and later open windows',
+      windows: [
+        { startUtc: '2026-12-18T10:00:00Z', endUtc: '2026-12-18T11:00:00Z' },
+        { startUtc: '2026-12-18T14:00:00Z', endUtc: '2026-12-18T18:00:00Z' },
+      ],
+    },
+    { occupancy: 'no complete-range open window', windows: [] },
+  ])('prefills every explicit field exactly despite $occupancy', ({ windows }) => {
+    render(SELECTED, windows, 'explicit');
+    expect(controlValues(fixture)).toEqual(['2026-12-18', '13:00', '2026-12-18', '15:00']);
+    expect(component.selectedRange).toEqual(SELECTED);
+  });
+
+  it('synchronizes a newly authoritative explicit range without redirecting to partial open windows', () => {
+    render(SELECTED, [SELECTED], 'explicit');
+    const replacement = { startUtc: '2026-12-19T16:00:00Z', endUtc: '2026-12-19T19:00:00Z' };
+    fixture.componentRef.setInput('selectedRange', replacement);
+    fixture.componentRef.setInput('openWindows', [
+      { startUtc: '2026-12-19T16:00:00Z', endUtc: '2026-12-19T17:00:00Z' },
+      { startUtc: '2026-12-19T18:00:00Z', endUtc: '2026-12-19T20:00:00Z' },
+    ]);
+    fixture.detectChanges();
+
+    expect(controlValues(fixture)).toEqual(['2026-12-19', '16:00', '2026-12-19', '19:00']);
+    expect((fixture.nativeElement.querySelector('[name="checkInTime"]') as HTMLSelectElement).selectedOptions[0]?.value)
+      .toBe('16:00');
+    expect((fixture.nativeElement.querySelector('[name="checkOutTime"]') as HTMLSelectElement).selectedOptions[0]?.value)
+      .toBe('19:00');
+    expect(component.room.roomId).toBe('room-1');
+    expect(fixture.nativeElement.querySelector('dialog').open).toBe(true);
+  });
+
+  it('synchronizes back to chronological implicit earliest-open prefill when the outer mode becomes all blank', () => {
+    render(SELECTED, [SELECTED], 'explicit');
+    const implicitToday = { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-18T00:00:00Z' };
+    Object.assign(component, { prefillMode: 'implicit-today' });
+    fixture.componentRef.setInput('selectedRange', implicitToday);
+    fixture.componentRef.setInput('openWindows', [
+      { startUtc: '2026-12-17T13:00:00Z', endUtc: '2026-12-17T14:00:00Z' },
+      { startUtc: '2026-12-17T10:15:00Z', endUtc: '2026-12-17T11:00:00Z' },
+    ]);
+    fixture.detectChanges();
+
+    expect(controlValues(fixture)).toEqual(['2026-12-17', '10:15', '2026-12-17', '11:00']);
+    expect(component.room.roomId).toBe('room-1');
+  });
+
+  it('does not overwrite modal-local edits for unrelated clock, active-user, or occupancy identity changes', () => {
+    render(SELECTED, [SELECTED], 'explicit');
+    setControl(fixture, 'checkInTime', '13:30');
+    fixture.componentRef.setInput('nowUtc', '2026-12-17T10:08:44Z');
+    fixture.componentRef.setInput('activeUser', createTestUsers()[2]);
+    fixture.componentRef.setInput('openWindows', [{ ...SELECTED }]);
+    fixture.detectChanges();
+
+    expect(controlValues(fixture)).toEqual(['2026-12-18', '13:30', '2026-12-18', '15:00']);
+  });
+
+  it('keeps native time values, selected options, and blank placeholders synchronized after open and local edits', () => {
+    render(SELECTED, [SELECTED], 'explicit');
+    for (const [name, expected] of [['checkInTime', '13:00'], ['checkOutTime', '15:00']] as const) {
+      const select = fixture.nativeElement.querySelector(`[name="${name}"]`) as HTMLSelectElement;
+      expect(select.value).toBe(expected);
+      expect(select.selectedOptions[0]?.value).toBe(expected);
+      expect(select.options[0].selected).toBe(false);
+    }
+
+    setControl(fixture, 'checkInTime', '13:30');
+    let checkIn = fixture.nativeElement.querySelector('[name="checkInTime"]') as HTMLSelectElement;
+    expect(checkIn.value).toBe('13:30');
+    expect(checkIn.selectedOptions[0]?.value).toBe('13:30');
+    expect(Array.from(checkIn.options).filter((option) => option.selected)).toHaveLength(1);
+
+    setControl(fixture, 'checkInTime', '');
+    checkIn = fixture.nativeElement.querySelector('[name="checkInTime"]') as HTMLSelectElement;
+    expect(checkIn.value).toBe('');
+    expect(checkIn.options[0].textContent).toBe('Select time');
+    expect(checkIn.options[0].selected).toBe(true);
+    expect(checkIn.selectedOptions[0]).toBe(checkIn.options[0]);
   });
 
   it('submits exactly the active-user DTO in minute-only uppercase-Z UTC and deduplicates pending requests', () => {
@@ -155,9 +256,11 @@ describe('ReserveDialogComponent', () => {
   });
 
   it('does not use known local occupancy as an early-return creation gate', () => {
-    render(SELECTED, []);
+    render(SELECTED, [], 'explicit');
     component.submit();
-    expect(createBooking).toHaveBeenCalledTimes(1);
+    expect(createBooking).toHaveBeenCalledExactlyOnceWith({
+      roomId: 'room-1', userId: 'user-2', startUtc: SELECTED.startUtc, endUtc: SELECTED.endUtc,
+    });
   });
 
   it.each(['checkInDate', 'checkInTime', 'checkOutDate', 'checkOutTime'])(
@@ -201,6 +304,24 @@ describe('ReserveDialogComponent', () => {
     expect(dialog.open).toBe(false);
   });
 
+  it('settles pending creation DOM after an asynchronous success without an unrelated click or manual final detection', async () => {
+    render();
+    const created: BookingResponse[] = [];
+    component.bookingCreated.subscribe((booking) => created.push(booking));
+    component.submit();
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain('Reserving');
+
+    const booking = createTestBooking({ bookedByUserId: 'user-2', startUtc: SELECTED.startUtc, endUtc: SELECTED.endUtc });
+    createResponse.next(booking);
+    createResponse.complete();
+    await fixture.whenStable();
+
+    expect(created).toEqual([booking]);
+    expect(component.pending).toBe(false);
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+    expect((fixture.nativeElement.querySelector('dialog') as HTMLDialogElement).open).toBe(false);
+  });
+
   it('dismisses while idle without creating a booking', () => {
     render();
     const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
@@ -229,7 +350,7 @@ describe('ReserveDialogComponent', () => {
   });
 
   it('renders every 409 conflict in response order without untrusted booker identity and retains all input', () => {
-    render();
+    render(SELECTED, [], 'explicit');
     component.submit();
     createResponse.error(new HttpErrorResponse({
       status: 409,

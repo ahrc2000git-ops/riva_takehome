@@ -1,0 +1,46 @@
+{
+  "approved": true,
+  "feedback": "",
+  "criteria_results": [
+    {
+      "criterion": "1. Scope, verification, and regression safety",
+      "passed": true,
+      "evidence": "git status/diff showed exactly eight modified files, all under riva_client/projects/riva-stays/src/app or src/tests, with no untracked files or out-of-scope changes. Independently ran npm run build:all and npm run test:all from riva_client; both exited 0. All 25 test files and 421 tests passed: booking-api 171, resource-timeline 99, and riva-stays 151. No unhandled HTTP errors occurred; only the three known non-failing Resource Timeline NG0956 warnings were emitted. Existing regression tests remain present, availability helpers were unchanged, and no Signals, zone.js, hardcoded rooms/users, local submission gates, or frontend conflict messages were introduced."
+    },
+    {
+      "criterion": "2. Zoneless asynchronous rendering",
+      "passed": true,
+      "evidence": "AppComponent schedules change detection for active-user, scoped-booking, clock, room, occupancy, My Stays error, load-error clearing, and Reserve cleanup updates. ReserveDialogComponent uses markForCheck for asynchronous creation success/failure, native close notification, and live synchronization. The startup regression in app.component.spec.ts performs only the initial fixture.detectChanges(), flushes HTTP, awaits whenStable(), and verifies suite cards and blank native placeholders without a final manual detection. Header-refresh and scoped-stay tests likewise verify asynchronous DOM updates after stabilization. Availability mathematics and late-evening logic were not altered."
+    },
+    {
+      "criterion": "3. Non-destructive My Stays refresh",
+      "passed": true,
+      "evidence": "my-stays-state.service.ts tracks previousScope separately from refresh emissions: startWith([]) is applied only for genuine scope changes, while same-scope refresh retains prior rows and catchError returns EMPTY after publishing the normalized error. Exact emission-sequence tests prove no pending or failed same-scope empty emission, replacement only after success, immediate clearing on user/mode changes, empty failed new scopes, correct Active/Past endpoints, and stale-request cancellation. The integrated cancellation test verifies cancelled and sibling rows remain during refresh and only the cancelled row disappears after the scoped response."
+    },
+    {
+      "criterion": "4. Exact Reserve prefill and one-way synchronization",
+      "passed": true,
+      "evidence": "AppComponent captures reservePrefillMode with room/range/windows and centralizes effective-range resolution. ReserveDialogComponent.applyPrefill bypasses occupancy redirection in explicit mode while retaining full-open or chronological earliest-open behavior for implicit Today. Finder transition revisions drive live explicit, preset, jump, repeated-selection, and all-blank synchronization; partial/ineligible states return without clearing or resetting the dialog. Occupancy-only updates refresh open-window context without overwriting local edits. Tests cover partial explicit occupancy, live synchronization, quiet retention, reopen freshness, local-edit isolation, fixed-room preservation, ungated overlapping POSTs, exact privacy-safe 409 details, and retained entered values."
+    },
+    {
+      "criterion": "5. Native select synchronization",
+      "passed": true,
+      "evidence": "Both app.component.html and reserve-dialog.component.html bind [selected] on generated Check-in and Check-out options and on both blank placeholders using the corresponding component values. DOM tests inspect native select.value, selectedOptions, selected-option counts, and placeholder selection after startup, manual edits, presets/reset, dialog opening, live synchronization, and modal-local editing."
+    },
+    {
+      "criterion": "6. Close and completion preservation",
+      "passed": true,
+      "evidence": "The native dialog (close) event drives one closed output and idempotent parent clearReserveState cleanup. Keep Searching, native Escape/close, and pointer-fallback dismissal are covered through the composed components and preserve cards, finder values, rooms, and occupancy without issuing requests. Pending creation remains guarded. Successful creation closes and clears Reserve state, retains finder values and existing cards while requests are pending, requests only unfiltered occupancy and current My Stays, then legitimately removes only the newly fully occupied suite after refreshed occupancy arrives."
+    },
+    {
+      "criterion": "7. Header Refresh",
+      "passed": true,
+      "evidence": "The top bar contains a native keyboard-operable button with type=\"button\", accessible name and visible label exactly Refresh. refreshAll invokes getAllRooms(), unfiltered getActiveBookings(), and MyStaysStateService.refresh() without loading users or clearing current data. The integrated test selects user-2, activates Refresh, verifies exactly one room-page request, one parameter-free occupancy request, and one user-2 scoped request, asserts no users request, verifies retained pending state, and confirms refreshed rooms/cards/stays render after whenStable() without another click. Existing independent normalized error/retry paths are reused."
+    },
+    {
+      "criterion": "8. Full-diff architecture and instruction audit",
+      "passed": true,
+      "evidence": "The complete diff reuses booking-api services, fixtures, HTTP testing setup, ProblemDetailsErrorParser, UtcTimeHelper, StaySearch, and StayAvailability. No parallel HTTP, occupancy, error-parsing, or generic fixture implementation was added. Finder mode/range resolution is centralized, and My Stays scope versus refresh semantics are explicit. All files retain one class per file and top-of-file summary comments; new/modified methods and test helpers have JSDoc describing summary, inputs, and output. Production and tests remain in their required directories. Native dialog semantics, closedby=\"any\", aria-labelledby, outside-pointer fallback, pending guards, and privacy-safe conflict rendering are preserved, with no redundant dialog ARIA or inline handlers. git diff --check passed."
+    }
+  ]
+}
