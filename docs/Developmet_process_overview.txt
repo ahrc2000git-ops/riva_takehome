@@ -1,0 +1,151 @@
+Submission:
+
+The repository is broken into the following folders
+Riva_takehome
+    - docs  (all the documents containing the knowldege of the development process, verificatin, task breakdwon etc )
+        - Coding requirements ( a folder containing  original requirements and discussion of requirements for the backend)
+        - Developme Process Communication (a folder that contains task breakdown for frontend and back end service)
+        - Improvements (a file containting some of the future improvements that can be done )
+        - UI reqruiements ( a folder similar to coding requirements but for the front end )
+    - riva_bookingserrvice (the backend and repository code )
+    - riva_client ( the two fron end)
+    - riva_perf ( the performance testing and its resutls)
+    - riva_test ( all the test cases for the front end and back end )
+
+I am submitting two versions of the booking service, based on two ways I think the service could be used.
+1 - A resource checkout service, such as Home Depot renting out equipment
+2 - A hotel booking service, such as a boutique hotel renting out rooms
+
+
+
+1 - Timeline UI
+The main idea is that users can see which equipment is available on a selected day and book it
+in 15-minute slots. Once equipment is booked, other users can see that it is occupied during that period. The service also prevents
+overlapping bookings. A separate Bookings tab shows a user's active and upcoming bookings, along with any completed past bookings. I do not store a status field in the database. Instead, the service calculates whether a booking is past, active, or upcoming from the
+booking times.
+
+2 - Stays UI
+The inspiration behind this version is Airbnb. Users can see which rooms are available on a given day, even if they do not know the exact duration of availability.
+When the screen loads, a room is shown if it has at least one available booking slot that day. If a room is fully booked for the selected day, it is removed from view for all users.
+I also added a tab called My Booking. This tab shows bookings made by a user, with separate views for active/upcoming bookings and
+past bookings.
+
+
+The code is divided into three layers:
+1 - The UI layer, under the riva_client folder
+2 - The service layer, under riva_BookingService
+3 - The database layer, also under the riva_BookingService folder.
+
+The README file explains how to run each UI, the service, and the database. Angular, Docker, and .NET 10 or later must be installed.
+The database is provided as a Docker image. You may need to change the Docker port if the default port is already in use.
+
+
+Considerations:
+
+UI - I used Angular to demonstrate different use cases and keep the code organized. The shared libraries and services are defined once, and
+both UIs use their models and services to access the API. This approach makes it easier to maintain the code and support other UIs in the future.
+I also considered splitting the resources on the Resource booking screen into different types, such as drills and table saws. This could be done by adding resource and resource-type entities and moving
+away from the room terminology.
+
+DB - I chose PostgreSQL because it made it easier to enforce concurrency checks at the database level. Without this support, I would have needed
+thread locking at the service level to sequentialize writes. Running multiple pods would have made this locking more complicated. PostgreSQL's exclusion constraint and GiST index allow requests to run in parallel while preventing overlapping bookings.
+
+Service - I used a service and repository pattern for the backend. Controllers receive requests and pass them to services, which use repositories to access the database.
+I decided not to use Entity Framework for this exercise because I wanted direct control over the exclusion constraint and GiST index on the booking_slots table. Initially, I used only a booking table.
+During our call, I asked whether a booking could span multiple days. I then split the model into booking and booking_slot records. The booking is the parent record and tracks
+the start date, end date, creation date, room, and user. The individual daily slots for that booking are stored in the booking_slots table.
+
+
+
+Development process:
+I split the development into two phases
+1 - backend service + db
+    I started by breaking down the requirements. The backend service and database requirements are listed under /Users/ali/code_assign/riva_takehome/docs/Coding-Requirements/Requirements-Plan.txt.
+    Once the requirements were finalized, I used a skill to turn them into clear tasks that could be passed to the AI for development. This produced the GLOSSARY.md file, ADRs in the adr folder, and a set of tasks in ClickUp.
+    The work was divided into eight tasks, with specs under the Development-Process-communication folder. For each task, I ran a harness that takes the spec and produces the code for that task. The structure of my harness is below.
+    1 - orchestrator (Kimi K3) - keeps track of the process state and directs the next call to the appropriate agent
+    2 - research (Kimi K3) - reviews the spec and researches the requirements. For example, if a test fails, this step runs the test, checks the output, and sends the findings and recommendation to the orchestrator
+    3 - planner (Kimi K3) - uses the research and spec to create an implementation plan
+    4 - red test (Kimi K3) - uses the spec and plan to write tests that cover the implementation requirements
+    5 - coder (Kimi K3) - writes the code needed to satisfy the red tests
+    6 - green test (Kimi K3) - runs the tests to check that the requirements are satisfied
+    7 - evaluation/verification - uses evaluation rubrics to review whether the result meets the required standard
+2 - UI development
+    I started by creating mock-ups of how I thought the service should look and asked the AI to render them in HTML. I reviewed the results and repeated the process with more mock-ups and reference images.
+    Once I was happy with a design, I asked for several more mock-ups focused on different industries that might use a booking service. I provided some industry names, and it created additional designs. These are available in the UI-requirements folder.
+    I then selected a few designs and wrote the initial requirements, which are also in the UI-requirements folder. I ran the same grilling session to refine the ADRs, glossary, and tasks, and used the same harness to develop the frontend.
+
+3 - Testing and improvement
+    After the frontend was complete, I tested the application end to end and found several UX issues. For example:
+    1 - Error messages from the backend were not displayed correctly because the frontend was creating its own messages.
+    2 - Rooms in the Stays UI were not displayed properly until a check-in date was entered.
+    These were only a few of the issues that were found and corrected.
+
+    To test the application more thoroughly, I created a Playwright test suite that exercises the frontend and verifies the service responses. The issues identified through this process were also addressed.
+    More details about the testing and improvement process are provided below.
+
+
+Testing process.
+
+As mentioned above, unit test creation is part of the code generation process. Many corner cases were discussed during the grilling process and included in the requirements before development.
+Some of the corner cases covered through this process were:
+    1. Same-room overlapping single-day POSTs — Two overlapping requests produce exactly one 201 and one 409, with only the winner persisted.
+    2. Multi-day creation races — Tests multi-day versus multi-day, and multi-day versus a 15-minute booking. Either request may win, but partial writes are prohibited.
+    3. Different rooms with identical windows — Both bookings succeed, confirming unrelated rooms do not block each other.
+    4. Adjacent same-room windows — Two bookings sharing an endpoint both succeed, confirming half-open [start, end) semantics.
+    5. Duplicate full cancellations — Simultaneous parent cancellations have one winner; the loser receives 409, and the winner’s timestamp is preserved.
+These are only some of the corner cases I considered and tested.
+
+Some of the concurrency cases I considered were:
+   1. 100 overlapping single-room POSTs: exactly one 201 and 99 409 responses.
+   2. Different rooms, identical window: both requests return 201.
+   3. Adjacent same-room windows: both requests return 201.
+   4. Two simultaneous parent DELETEs: exactly one 204 and one 409.
+
+After the backend and frontend were complete, I ran performance tests using a separate console app under riva_perf. Based on the results,
+I added indexes on the foreign keys to improve query performance. I also changed the booking process to use one SQL statement instead of making
+N+1 database calls. The results of these improvements are under the riva_perf/results folder.
+
+Improvements made:
+
+1 - The requirements did not specify whether a booking could span multiple days or was limited to one day. I split the model into booking and booking_slot records to support
+multi-day bookings, with each day split at midnight. Users can book multiple days and cancel each future day independently.
+
+2 - The exclusion constraint and GiST index prevent overlapping bookings at the database level. This makes the database the source of truth and supports high throughput.
+
+3 - Adding indexes on the foreign keys improved query performance.
+
+4 - Booking creation is handled through one SQL statement rather than several round trips from the code.
+The statement performs the required checks and either creates the booking or returns a response explaining why it cannot be created.
+
+5 - Pagination was added to the rooms endpoint to keep responses manageable when there are many rooms.
+
+6 - I added concurrency checks and tests, and fixed the issues they uncovered.
+
+7 - I performance-tested the service with 100,001 bookings and 100,001 slots using 16 concurrent clients. In the final run, the indexes improved user, date, room, and booking-ID reads.
+Room-schedule throughput reached 673 requests/second, about 5.6 times the original, while GET booking by ID reached 1,437 requests/second. The all-active-bookings endpoint remained the main bottleneck,
+with 30 requests/second and a response size of about 3.2 MB. The indexes did not consistently improve booking writes.
+
+
+
+
+further improvements:
+
+Some of the further improvements I could include are:
+1 - Add caching for frequently requested data so that not every read has to access the database. Rooms, users, availability, and schedule data could be kept in a cache such as Redis. Cache misses would still read from the database, and successful booking creation or cancellation would invalidate the affected cache entries.
+
+2 - Add authentication and ownership checks for each user. At the moment, users are selected from a drop-down list. In a production application, this would be handled through an authenticated user session, with cancellation restricted to the booking owner or an administrator.
+
+3 - Add more database-level safeguards for cancellation rules. The service currently enforces these rules, but additional database constraints could prevent invalid direct writes, such as adding an active child slot to a cancelled parent.
+
+4 - Use database migrations to manage schema changes. At the moment, I have been modifying the initialization scripts directly. In production, I would use DbUp or another migration tool to track changes and apply them consistently when upgrading or rebuilding an environment.
+
+5 - Add support for room-local time zones. The frontend currently displays times in UTC, and the service uses UTC day boundaries. I would keep UTC for storage and calculations, but allow each room to have a local time zone for display and scheduling.
+
+6 - Improve the "All active bookings" endpoint by adding pagination or requiring a date filter. Date and room filters are already available, but the unfiltered response can still be very large.
+
+7 - As the booking tables grow, queries and index maintenance can become more expensive. One option would be to move completed bookings into historical storage with a nightly job. This would also require changes to historical queries while preserving the audit records.
+
+8 - If many hotels eventually use the service, database sharding could be considered using a stable hotel or tenant ID. This would be a later scaling decision based on measured demand rather than something the service needs now.
+
+9 - Add broader telemetry. The service already logs request failures, but it does not yet provide full performance metrics and distributed tracing. I would add OpenTelemetry and send the data to a platform such as Grafana or Coralogix to monitor latency, errors, database queries, and endpoint performance.
