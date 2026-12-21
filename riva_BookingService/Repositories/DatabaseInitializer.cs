@@ -42,11 +42,48 @@ public sealed class DatabaseInitializer(NpgsqlDataSource dataSource) : IDatabase
             slot_end_utc TIMESTAMPTZ NOT NULL,
             cancelled_at_utc TIMESTAMPTZ NULL,
             CONSTRAINT booking_slots_time_order CHECK (slot_end_utc > slot_start_utc),
+            CONSTRAINT booking_slots_date_matches_start CHECK (
+                slot_date_utc = (slot_start_utc AT TIME ZONE 'UTC')::date
+            ),
             CONSTRAINT booking_slots_no_active_overlap EXCLUDE USING gist (
                 room_id WITH =,
                 tstzrange(slot_start_utc, slot_end_utc, '[)') WITH &&
             ) WHERE (cancelled_at_utc IS NULL)
         );
+
+        CREATE OR REPLACE FUNCTION enforce_booking_slot_parent_consistency()
+        RETURNS TRIGGER
+        LANGUAGE plpgsql
+        AS $function$
+        DECLARE
+            parent_room_id UUID;
+            parent_start_utc TIMESTAMPTZ;
+            parent_end_utc TIMESTAMPTZ;
+        BEGIN
+            SELECT room_id, booking_start_utc, booking_end_utc
+            INTO parent_room_id, parent_start_utc, parent_end_utc
+            FROM bookings
+            WHERE booking_id = NEW.booking_id;
+
+            IF NEW.room_id <> parent_room_id THEN
+                RAISE EXCEPTION 'booking_slots.room_id must match the parent booking room'
+                    USING ERRCODE = '23514';
+            END IF;
+
+            IF NEW.slot_start_utc < parent_start_utc OR NEW.slot_end_utc > parent_end_utc THEN
+                RAISE EXCEPTION 'booking_slots timestamps must lie within the parent booking range'
+                    USING ERRCODE = '23514';
+            END IF;
+
+            RETURN NEW;
+        END
+        $function$;
+
+        CREATE OR REPLACE TRIGGER booking_slots_parent_consistency
+        BEFORE INSERT OR UPDATE OF booking_id, room_id, slot_start_utc, slot_end_utc
+        ON booking_slots
+        FOR EACH ROW
+        EXECUTE FUNCTION enforce_booking_slot_parent_consistency();
 
         -- PostgreSQL does not index foreign-key columns automatically. Each FK gets an index whose leading
         -- column is the FK, so joins, slot lookups by booking, and room/user-scoped reads avoid full scans.

@@ -357,7 +357,7 @@ public sealed class BookingRepository : IBookingRepository
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        _ = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
+        var booking = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
 
         var slotParameters = new { BookingId = bookingId, SlotId = slotId };
         var slot = await connection.QuerySingleOrDefaultAsync<BookingSlot>(new CommandDefinition(
@@ -381,6 +381,11 @@ public sealed class BookingRepository : IBookingRepository
         {
             throw new BookingValidationException(
                 $"Booking slot '{slotId}' cannot be cancelled because it has already started.");
+        }
+
+        if (booking.CancelledAtUtc is not null)
+        {
+            throw new BookingConflictException($"Booking '{bookingId}' has already been cancelled.");
         }
 
         var writeParameters = new { BookingId = bookingId, SlotId = slotId, NowUtc = nowUtc };

@@ -317,6 +317,39 @@ public sealed class BookingCancellationEndpointTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Verifies an active future slot beneath an already-cancelled parent returns a privacy-safe 409 without changing any audit timestamp.
+    /// </summary>
+    /// <returns>A task representing the asynchronous inconsistent-parent-state regression test.</returns>
+    [Fact]
+    public async Task Active_future_slot_beneath_cancelled_parent_returns_409_without_overwriting_audit_timestamps()
+    {
+        var roomId = await _scope.CreateRoomAsync();
+        var userId = await _scope.CreateUserAsync("RIVA-6 Cancelled Parent Slot");
+        var priorCancellation = Now.AddHours(-2);
+        var seeded = await _scope.SeedBookingAsync(
+            roomId, userId,
+            Utc(2026, 1, 10, 9, 0),
+            Utc(2026, 1, 11, 17, 0),
+            createdAtUtc: Now.AddDays(-2));
+
+        // Direct SQL creates the inconsistent state that SeedBookingAsync intentionally prevents.
+        await using var connection = await OpenConnectionAsync();
+        await connection.ExecuteAsync(
+            "UPDATE bookings SET cancelled_at_utc = @PriorCancellation WHERE booking_id = @BookingId;",
+            new { seeded.BookingId, PriorCancellation = priorCancellation });
+        var parent = await GetRequiredParentAsync(_scope, seeded.BookingId);
+        var slots = await _scope.GetPersistedSlotDetailsAsync(seeded.BookingId);
+        Assert.Equal(priorCancellation, parent.CancelledAtUtc);
+        Assert.All(slots, slot => Assert.Null(slot.CancelledAtUtc));
+        var path = $"/v1/bookings/{seeded.BookingId}/slots/{seeded.SlotIds[1]}";
+
+        using var response = await _client.DeleteAsync(path);
+
+        await AssertCancellationConflictAsync(response, path, userId, "RIVA-6 Cancelled Parent Slot");
+        await AssertUnchangedAsync(_scope, parent, slots);
+    }
+
+    /// <summary>
     /// Verifies parent starts before now, exactly at now, in progress, and fully past all reject full cancellation with no writes.
     /// </summary>
     /// <param name="startHours">Parent start offset in hours from the fixed fake now.</param>

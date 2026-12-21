@@ -15,7 +15,8 @@ public sealed class SqlScriptTests
         "02_allowed_non_overlapping_slots.sql",
         "03_check_constraints.sql",
         "04_foreign_keys.sql",
-        "05_cancel_rebook.sql"
+        "05_cancel_rebook.sql",
+        "06_booking_slot_parent_consistency.sql"
     ];
 
     private readonly PostgresFixture _fixture;
