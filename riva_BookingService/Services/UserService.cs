@@ -1,5 +1,5 @@
 // File: UserService.cs
-// Orchestrates active-user retrieval, logs failures, and maps domain users to the minimal public response contract.
+// Orchestrates active-user retrieval and maps domain users to the minimal public response contract.
 
 using RivaBookingService.Models;
 using RivaBookingService.Models.Dtos;
@@ -10,17 +10,14 @@ namespace RivaBookingService.Services;
 public sealed class UserService : IUserService
 {
     private readonly IUserRepository _userRepository;
-    private readonly ILogger<UserService> _logger;
 
     /// <summary>
-    /// Creates a user service backed by the scoped user persistence abstraction and structured logger.
+    /// Creates a user service backed by the scoped user persistence abstraction.
     /// </summary>
     /// <param name="userRepository">Repository used to retrieve active users in name order.</param>
-    /// <param name="logger">Structured logger for persistence error diagnostics.</param>
-    public UserService(IUserRepository userRepository, ILogger<UserService> logger)
+    public UserService(IUserRepository userRepository)
     {
         _userRepository = userRepository ?? throw new ArgumentNullException(nameof(userRepository));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
@@ -31,20 +28,8 @@ public sealed class UserService : IUserService
     public async Task<IReadOnlyList<UserResponse>> GetUsersAsync(
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var users = await _userRepository.GetActiveUsersAsync(cancellationToken);
-            return users.Select(ToResponse).ToArray();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to retrieve active users.");
-            throw;
-        }
+        var users = await _userRepository.GetActiveUsersAsync(cancellationToken);
+        return users.Select(ToResponse).ToArray();
     }
 
     /// <summary>

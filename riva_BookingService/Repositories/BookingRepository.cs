@@ -80,11 +80,50 @@ public sealed class BookingRepository : IBookingRepository
         ORDER BY slot_start_utc ASC, slot_end_utc ASC;
         """;
 
-    private const string LockRoomForCreationSql = """
-        SELECT room_id
-        FROM rooms
-        WHERE room_id = @RoomId
-        FOR UPDATE;
+    // One statement, one round trip, atomic on its own (no BEGIN/COMMIT needed). Steps, in the order PostgreSQL runs them:
+    //  1. locked_room: lock only the target room row. Every creation in that room queues here, giving concurrent
+    //     multi-row GiST inserts one lock order (RIVA-7 deadlock fix); unrelated rooms stay independent.
+    //  2. active_user: the booker, only if active.
+    //  3. new_booking: insert the parent only when both exist (inactive user or unknown room inserts nothing).
+    //  4. new_slots: insert every daily slot in ascending order from the parallel arrays.
+    //  5. Report which references were found and how many slots were written, so the caller can tell a
+    //     missing room from an inactive user. The GiST exclusion constraint still rejects any overlap (23P01).
+    private const string CreateBookingSql = """
+        WITH locked_room AS (
+            SELECT room_id, room_name
+            FROM rooms
+            WHERE room_id = @RoomId
+            FOR UPDATE
+        ),
+        active_user AS (
+            SELECT user_id, name
+            FROM users
+            WHERE user_id = @BookedByUserId
+              AND active
+        ),
+        new_booking AS (
+            INSERT INTO bookings
+                (booking_id, room_id, booked_by_user_id, booking_start_utc, booking_end_utc,
+                 created_at_utc, cancelled_at_utc)
+            SELECT @BookingId, r.room_id, u.user_id, @BookingStartUtc, @BookingEndUtc, @CreatedAtUtc, NULL
+            FROM locked_room AS r
+            CROSS JOIN active_user AS u
+            RETURNING booking_id, room_id
+        ),
+        new_slots AS (
+            INSERT INTO booking_slots
+                (booking_slot_id, booking_id, room_id, slot_date_utc, slot_start_utc, slot_end_utc, cancelled_at_utc)
+            SELECT s.booking_slot_id, b.booking_id, b.room_id, s.slot_date_utc, s.slot_start_utc, s.slot_end_utc, NULL
+            FROM new_booking AS b
+            CROSS JOIN unnest(@SlotIds, @SlotDates, @SlotStarts, @SlotEnds)
+                WITH ORDINALITY AS s(booking_slot_id, slot_date_utc, slot_start_utc, slot_end_utc, position)
+            ORDER BY s.position
+            RETURNING booking_slot_id
+        )
+        SELECT EXISTS (SELECT 1 FROM locked_room) AS "RoomFound",
+               (SELECT room_name FROM locked_room) AS "RoomName",
+               (SELECT name FROM active_user) AS "UserName",
+               (SELECT count(*) FROM new_slots) AS "InsertedSlots";
         """;
 
     private const string LockBookingSql = """
@@ -153,13 +192,17 @@ public sealed class BookingRepository : IBookingRepository
     }
 
     /// <summary>
-    /// Inserts the parent and every slot in one transaction, then reports all occupied windows after a conflict rollback.
+    /// Locks the room, checks both references, and inserts the parent with every slot in one SQL statement and one
+    /// round trip. Only an overlap needs a second query, to report the occupied windows.
     /// </summary>
     /// <param name="booking">Parent booking row to insert.</param>
-    /// <param name="slots">Daily slots to insert explicitly in ascending start/end order.</param>
+    /// <param name="slots">Daily slots to insert, written in ascending start/end order.</param>
     /// <param name="cancellationToken">Token used to cancel database operations.</param>
-    /// <returns>A task completing after commit, or throwing domain exceptions for SQLSTATE 23P01 and 23503.</returns>
-    public async Task CreateBookingAsync(
+    /// <returns>
+    /// The persisted booking with display names, built from the values just written. Throws EntityNotFoundException
+    /// for an unknown room (checked first) or unknown/inactive user, and BookingConflictException on SQLSTATE 23P01.
+    /// </returns>
+    public async Task<BookingReadModel> CreateBookingAsync(
         Booking booking,
         IReadOnlyList<BookingSlot> slots,
         CancellationToken cancellationToken = default)
@@ -167,64 +210,40 @@ public sealed class BookingRepository : IBookingRepository
         ArgumentNullException.ThrowIfNull(booking);
         ArgumentNullException.ThrowIfNull(slots);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var orderedSlots = slots
+            .OrderBy(slot => slot.SlotStartUtc)
+            .ThenBy(slot => slot.SlotEndUtc)
+            .ToArray();
 
+        // Slots travel as parallel arrays that the statement unnests. Npgsql sends them as native PostgreSQL arrays.
+        var parameters = new
+        {
+            booking.BookingId,
+            booking.RoomId,
+            booking.BookedByUserId,
+            booking.BookingStartUtc,
+            booking.BookingEndUtc,
+            booking.CreatedAtUtc,
+            SlotIds = orderedSlots.Select(slot => slot.BookingSlotId).ToArray(),
+            SlotDates = orderedSlots.Select(slot => slot.SlotDateUtc).ToArray(),
+            SlotStarts = orderedSlots.Select(slot => slot.SlotStartUtc).ToArray(),
+            SlotEnds = orderedSlots.Select(slot => slot.SlotEndUtc).ToArray()
+        };
+
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        CreateBookingResult result;
         try
         {
-            // PostgreSQL can otherwise deadlock concurrent multi-row GiST inserts even
-            // when each transaction inserts its own slots in chronological order.
-            // Locking only the target room gives all its creations one lock order;
-            // unrelated rooms retain independent concurrency and GiST remains the
-            // authoritative half-open occupancy constraint.
-            await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(
-                LockRoomForCreationSql,
-                new { booking.RoomId },
-                transaction: transaction,
+            result = await connection.QuerySingleAsync<CreateBookingResult>(new CommandDefinition(
+                CreateBookingSql,
+                parameters,
                 cancellationToken: cancellationToken));
-
-            const string insertBookingSql = """
-                INSERT INTO bookings
-                    (booking_id, room_id, booked_by_user_id, booking_start_utc, booking_end_utc,
-                     created_at_utc, cancelled_at_utc)
-                VALUES
-                    (@BookingId, @RoomId, @BookedByUserId, @BookingStartUtc, @BookingEndUtc,
-                     @CreatedAtUtc, @CancelledAtUtc);
-                """;
-
-            await connection.ExecuteAsync(new CommandDefinition(
-                insertBookingSql,
-                booking,
-                transaction: transaction,
-                cancellationToken: cancellationToken));
-
-            const string insertSlotSql = """
-                INSERT INTO booking_slots
-                    (booking_slot_id, booking_id, room_id, slot_date_utc, slot_start_utc,
-                     slot_end_utc, cancelled_at_utc)
-                VALUES
-                    (@BookingSlotId, @BookingId, @RoomId, @SlotDateUtc, @SlotStartUtc,
-                     @SlotEndUtc, @CancelledAtUtc);
-                """;
-
-            var orderedSlots = slots
-                .OrderBy(slot => slot.SlotStartUtc)
-                .ThenBy(slot => slot.SlotEndUtc);
-
-            foreach (var slot in orderedSlots)
-            {
-                await connection.ExecuteAsync(new CommandDefinition(
-                    insertSlotSql,
-                    slot,
-                    transaction: transaction,
-                    cancellationToken: cancellationToken));
-            }
-
-            await transaction.CommitAsync(cancellationToken);
         }
         catch (PostgresException ex) when (PostgresExceptionTranslator.IsExclusionViolation(ex))
         {
-            await transaction.RollbackAsync(CancellationToken.None);
+            // The failed statement has already rolled back. Read the occupied windows on the same connection;
+            // this cannot be folded into the statement above because its snapshot predates any booking that
+            // committed while it waited for the room lock.
             var conflicts = await GetConflictingSlotsAsync(
                 connection,
                 booking.RoomId,
@@ -236,14 +255,39 @@ public sealed class BookingRepository : IBookingRepository
         }
         catch (PostgresException ex) when (PostgresExceptionTranslator.IsForeignKeyViolation(ex))
         {
-            await transaction.RollbackAsync(CancellationToken.None);
+            // Defensive: the statement checks both references first, so this needs a concurrent reference delete.
             throw PostgresExceptionTranslator.CreateForeignKeyNotFoundException();
         }
-        catch
+
+        if (!result.RoomFound)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
+            throw new EntityNotFoundException($"Room '{booking.RoomId}' was not found.");
         }
+
+        if (result.UserName is null)
+        {
+            throw new EntityNotFoundException($"Active user '{booking.BookedByUserId}' was not found.");
+        }
+
+        if (result.InsertedSlots != orderedSlots.Length)
+        {
+            throw new InvalidOperationException(
+                $"Booking '{booking.BookingId}' wrote {result.InsertedSlots} of {orderedSlots.Length} slots.");
+        }
+
+        return new BookingReadModel
+        {
+            BookingId = booking.BookingId,
+            RoomId = booking.RoomId,
+            RoomName = result.RoomName!,
+            BookedByUserId = booking.BookedByUserId,
+            BookedByUserName = result.UserName,
+            BookingStartUtc = booking.BookingStartUtc,
+            BookingEndUtc = booking.BookingEndUtc,
+            CreatedAtUtc = booking.CreatedAtUtc,
+            CancelledAtUtc = null,
+            Slots = orderedSlots
+        };
     }
 
     /// <summary>
@@ -258,48 +302,41 @@ public sealed class BookingRepository : IBookingRepository
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default)
     {
+        // Any exception below leaves the transaction uncommitted; disposing it rolls back.
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        try
+        var booking = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
+
+        if (booking.CancelledAtUtc is not null)
         {
-            var booking = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
-
-            if (booking.CancelledAtUtc is not null)
-            {
-                throw new BookingConflictException($"Booking '{bookingId}' has already been cancelled.");
-            }
-
-            if (booking.BookingStartUtc <= nowUtc)
-            {
-                throw new BookingValidationException(
-                    $"Booking '{bookingId}' cannot be cancelled because it has already started.");
-            }
-
-            var parameters = new { BookingId = bookingId, NowUtc = nowUtc };
-            var affectedRows = await connection.ExecuteAsync(new CommandDefinition(
-                CancelActiveBookingSql,
-                parameters,
-                transaction: transaction,
-                cancellationToken: cancellationToken));
-
-            EnsureGuardedUpdateSucceeded(
-                affectedRows,
-                $"Booking '{bookingId}' has already been cancelled.");
-
-            await connection.ExecuteAsync(new CommandDefinition(
-                CancelActiveBookingSlotsSql,
-                parameters,
-                transaction: transaction,
-                cancellationToken: cancellationToken));
-
-            await transaction.CommitAsync(cancellationToken);
+            throw new BookingConflictException($"Booking '{bookingId}' has already been cancelled.");
         }
-        catch
+
+        if (booking.BookingStartUtc <= nowUtc)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
+            throw new BookingValidationException(
+                $"Booking '{bookingId}' cannot be cancelled because it has already started.");
         }
+
+        var parameters = new { BookingId = bookingId, NowUtc = nowUtc };
+        var affectedRows = await connection.ExecuteAsync(new CommandDefinition(
+            CancelActiveBookingSql,
+            parameters,
+            transaction: transaction,
+            cancellationToken: cancellationToken));
+
+        EnsureGuardedUpdateSucceeded(
+            affectedRows,
+            $"Booking '{bookingId}' has already been cancelled.");
+
+        await connection.ExecuteAsync(new CommandDefinition(
+            CancelActiveBookingSlotsSql,
+            parameters,
+            transaction: transaction,
+            cancellationToken: cancellationToken));
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>
@@ -316,70 +353,63 @@ public sealed class BookingRepository : IBookingRepository
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default)
     {
+        // Any exception below leaves the transaction uncommitted; disposing it rolls back.
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        try
+        _ = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
+
+        var slotParameters = new { BookingId = bookingId, SlotId = slotId };
+        var slot = await connection.QuerySingleOrDefaultAsync<BookingSlot>(new CommandDefinition(
+            SelectBookingSlotForCancellationSql,
+            slotParameters,
+            transaction: transaction,
+            cancellationToken: cancellationToken));
+
+        if (slot is null)
         {
-            _ = await LockRequiredBookingAsync(connection, transaction, bookingId, cancellationToken);
-
-            var slotParameters = new { BookingId = bookingId, SlotId = slotId };
-            var slot = await connection.QuerySingleOrDefaultAsync<BookingSlot>(new CommandDefinition(
-                SelectBookingSlotForCancellationSql,
-                slotParameters,
-                transaction: transaction,
-                cancellationToken: cancellationToken));
-
-            if (slot is null)
-            {
-                throw new EntityNotFoundException(
-                    $"Booking slot '{slotId}' was not found for booking '{bookingId}'.");
-            }
-
-            if (slot.CancelledAtUtc is not null)
-            {
-                throw new BookingConflictException($"Booking slot '{slotId}' has already been cancelled.");
-            }
-
-            if (slot.SlotStartUtc <= nowUtc)
-            {
-                throw new BookingValidationException(
-                    $"Booking slot '{slotId}' cannot be cancelled because it has already started.");
-            }
-
-            var writeParameters = new { BookingId = bookingId, SlotId = slotId, NowUtc = nowUtc };
-            var affectedRows = await connection.ExecuteAsync(new CommandDefinition(
-                CancelActiveBookingSlotSql,
-                writeParameters,
-                transaction: transaction,
-                cancellationToken: cancellationToken));
-
-            EnsureGuardedUpdateSucceeded(
-                affectedRows,
-                $"Booking slot '{slotId}' has already been cancelled.");
-
-            var activeSlotCount = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                CountActiveBookingSlotsSql,
-                new { BookingId = bookingId },
-                transaction: transaction,
-                cancellationToken: cancellationToken));
-
-            if (activeSlotCount == 0)
-            {
-                await connection.ExecuteAsync(new CommandDefinition(
-                    CancelActiveBookingSql,
-                    new { BookingId = bookingId, NowUtc = nowUtc },
-                    transaction: transaction,
-                    cancellationToken: cancellationToken));
-            }
-
-            await transaction.CommitAsync(cancellationToken);
+            throw new EntityNotFoundException(
+                $"Booking slot '{slotId}' was not found for booking '{bookingId}'.");
         }
-        catch
+
+        if (slot.CancelledAtUtc is not null)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
-            throw;
+            throw new BookingConflictException($"Booking slot '{slotId}' has already been cancelled.");
         }
+
+        if (slot.SlotStartUtc <= nowUtc)
+        {
+            throw new BookingValidationException(
+                $"Booking slot '{slotId}' cannot be cancelled because it has already started.");
+        }
+
+        var writeParameters = new { BookingId = bookingId, SlotId = slotId, NowUtc = nowUtc };
+        var affectedRows = await connection.ExecuteAsync(new CommandDefinition(
+            CancelActiveBookingSlotSql,
+            writeParameters,
+            transaction: transaction,
+            cancellationToken: cancellationToken));
+
+        EnsureGuardedUpdateSucceeded(
+            affectedRows,
+            $"Booking slot '{slotId}' has already been cancelled.");
+
+        var activeSlotCount = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            CountActiveBookingSlotsSql,
+            new { BookingId = bookingId },
+            transaction: transaction,
+            cancellationToken: cancellationToken));
+
+        if (activeSlotCount == 0)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                CancelActiveBookingSql,
+                new { BookingId = bookingId, NowUtc = nowUtc },
+                transaction: transaction,
+                cancellationToken: cancellationToken));
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>

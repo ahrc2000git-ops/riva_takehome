@@ -1,8 +1,8 @@
 // File: BookingsController.cs
 // Exposes thin HTTP endpoints for booking creation, two-tier cancellation, active/past lists, and single-booking retrieval.
+// Failures propagate to GlobalExceptionHandler, which logs them once and writes RFC 7807 ProblemDetails.
 
 using Microsoft.AspNetCore.Mvc;
-using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using RivaBookingService.Services;
@@ -14,17 +14,14 @@ namespace RivaBookingService.Controllers;
 public sealed class BookingsController : ControllerBase
 {
     private readonly IBookingService _bookingService;
-    private readonly ILogger<BookingsController> _logger;
 
     /// <summary>
     /// Creates a bookings controller that delegates all validation and business rules to the booking service.
     /// </summary>
     /// <param name="bookingService">Scoped booking orchestration service.</param>
-    /// <param name="logger">Structured logger for request-context diagnostics.</param>
-    public BookingsController(IBookingService bookingService, ILogger<BookingsController> logger)
+    public BookingsController(IBookingService bookingService)
     {
         _bookingService = bookingService ?? throw new ArgumentNullException(nameof(bookingService));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
@@ -43,34 +40,9 @@ public sealed class BookingsController : ControllerBase
         [FromQuery] string? roomId = null,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
-            roomId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(roomId));
-            return await _bookingService.GetActiveBookingsAsync(date, roomId, cancellationToken);
-        }
-        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
-        {
-            _logger.LogWarning(
-                "GET /v1/bookings failed for room {RoomId}, date {Date}: {Message}",
-                roomId,
-                date,
-                ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Unexpected error handling GET /v1/bookings for room {RoomId}, date {Date}.",
-                roomId,
-                date);
-            throw;
-        }
+        date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
+        roomId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(roomId));
+        return await _bookingService.GetActiveBookingsAsync(date, roomId, cancellationToken);
     }
 
     /// <summary>
@@ -91,37 +63,10 @@ public sealed class BookingsController : ControllerBase
         [FromQuery] string? date = null,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            roomId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(roomId));
-            userId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(userId));
-            date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
-            return await _bookingService.GetPastBookingsAsync(roomId, userId, date, cancellationToken);
-        }
-        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
-        {
-            _logger.LogWarning(
-                "GET /v1/bookings/past failed for room {RoomId}, user {UserId}, date {Date}: {Message}",
-                roomId,
-                userId,
-                date,
-                ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Unexpected error handling GET /v1/bookings/past for room {RoomId}, user {UserId}, date {Date}.",
-                roomId,
-                userId,
-                date);
-            throw;
-        }
+        roomId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(roomId));
+        userId = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(userId));
+        date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
+        return await _bookingService.GetPastBookingsAsync(roomId, userId, date, cancellationToken);
     }
 
     /// <summary>
@@ -139,35 +84,8 @@ public sealed class BookingsController : ControllerBase
         [FromBody] CreateBookingRequest request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var response = await _bookingService.CreateBookingAsync(request, cancellationToken);
-            return Created($"/v1/bookings/{response.BookingId}", response);
-        }
-        catch (Exception ex) when (ex is BookingValidationException
-            or EntityNotFoundException
-            or BookingConflictException)
-        {
-            _logger.LogWarning(
-                "POST /v1/bookings failed for room {RoomId}, user {UserId}: {Message}",
-                request?.RoomId,
-                request?.UserId,
-                ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Unexpected error handling POST /v1/bookings for room {RoomId}, user {UserId}.",
-                request?.RoomId,
-                request?.UserId);
-            throw;
-        }
+        var response = await _bookingService.CreateBookingAsync(request, cancellationToken);
+        return Created($"/v1/bookings/{response.BookingId}", response);
     }
 
     /// <summary>
@@ -182,27 +100,8 @@ public sealed class BookingsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, "application/problem+json")]
     public async Task<BookingResponse> GetBookingAsync(
         [FromRoute] Guid id,
-        CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            return await _bookingService.GetBookingAsync(id, cancellationToken);
-        }
-        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
-        {
-            _logger.LogWarning("GET /v1/bookings/{BookingId} failed: {Message}", id, ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Unexpected error handling GET /v1/bookings/{BookingId}.", id);
-            throw;
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        await _bookingService.GetBookingAsync(id, cancellationToken);
 
     /// <summary>
     /// Delegates all-or-nothing soft cancellation of one upcoming parent and its active children, returning no response body.
@@ -219,27 +118,8 @@ public sealed class BookingsController : ControllerBase
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _bookingService.CancelBookingAsync(id, cancellationToken);
-            return NoContent();
-        }
-        catch (Exception ex) when (ex is BookingValidationException
-            or EntityNotFoundException
-            or BookingConflictException)
-        {
-            _logger.LogWarning("DELETE /v1/bookings/{BookingId} failed: {Message}", id, ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Unexpected error handling DELETE /v1/bookings/{BookingId}.", id);
-            throw;
-        }
+        await _bookingService.CancelBookingAsync(id, cancellationToken);
+        return NoContent();
     }
 
     /// <summary>
@@ -259,34 +139,7 @@ public sealed class BookingsController : ControllerBase
         [FromRoute] Guid slotId,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _bookingService.CancelBookingSlotAsync(bookingId, slotId, cancellationToken);
-            return NoContent();
-        }
-        catch (Exception ex) when (ex is BookingValidationException
-            or EntityNotFoundException
-            or BookingConflictException)
-        {
-            _logger.LogWarning(
-                "DELETE /v1/bookings/{BookingId}/slots/{SlotId} failed: {Message}",
-                bookingId,
-                slotId,
-                ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Unexpected error handling DELETE /v1/bookings/{BookingId}/slots/{SlotId}.",
-                bookingId,
-                slotId);
-            throw;
-        }
+        await _bookingService.CancelBookingSlotAsync(bookingId, slotId, cancellationToken);
+        return NoContent();
     }
 }

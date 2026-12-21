@@ -1,5 +1,5 @@
 // File: RoomService.cs
-// Validates room pagination, calculates overflow-safe offsets and metadata, logs failures, and maps rooms to DTOs.
+// Validates room pagination, calculates overflow-safe offsets and metadata, and maps rooms to DTOs.
 
 using RivaBookingService.Exceptions;
 using RivaBookingService.Models;
@@ -10,18 +10,17 @@ namespace RivaBookingService.Services;
 
 public sealed class RoomService : IRoomService
 {
+    private const int MaxPageSize = 50;
+
     private readonly IRoomRepository _roomRepository;
-    private readonly ILogger<RoomService> _logger;
 
     /// <summary>
-    /// Creates a room service backed by the scoped room persistence abstraction and structured logger.
+    /// Creates a room service backed by the scoped room persistence abstraction.
     /// </summary>
     /// <param name="roomRepository">Repository used to retrieve room pages and total counts.</param>
-    /// <param name="logger">Structured logger for validation and persistence error diagnostics.</param>
-    public RoomService(IRoomRepository roomRepository, ILogger<RoomService> logger)
+    public RoomService(IRoomRepository roomRepository)
     {
         _roomRepository = roomRepository ?? throw new ArgumentNullException(nameof(roomRepository));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
@@ -36,60 +35,35 @@ public sealed class RoomService : IRoomService
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        try
+        if (page < 1)
         {
-            if (page < 1)
-            {
-                throw new BookingValidationException("page must be at least 1.");
-            }
-
-            if (pageSize < 1)
-            {
-                throw new BookingValidationException("pageSize must be at least 1.");
-            }
-
-            if (pageSize > 50)
-            {
-                throw new BookingValidationException("pageSize must not exceed 50.");
-            }
-
-            var offset = (long)(page - 1) * pageSize;
-            var roomPage = await _roomRepository.GetRoomsPageAsync(pageSize, offset, cancellationToken);
-            var totalPages = roomPage.TotalCount == 0
-                ? 0
-                : (int)(((long)roomPage.TotalCount + pageSize - 1) / pageSize);
-
-            return new PagedResponse<RoomResponse>
-            {
-                Items = roomPage.Items.Select(ToResponse).ToArray(),
-                Page = page,
-                PageSize = pageSize,
-                TotalCount = roomPage.TotalCount,
-                TotalPages = totalPages
-            };
+            throw new BookingValidationException("page must be at least 1.");
         }
-        catch (BookingValidationException ex)
+
+        if (pageSize < 1)
         {
-            _logger.LogWarning(
-                "Room pagination validation failed (page={Page}, pageSize={PageSize}): {Message}",
-                page,
-                pageSize,
-                ex.Message);
-            throw;
+            throw new BookingValidationException("pageSize must be at least 1.");
         }
-        catch (OperationCanceledException)
+
+        if (pageSize > MaxPageSize)
         {
-            throw;
+            throw new BookingValidationException($"pageSize must not exceed {MaxPageSize}.");
         }
-        catch (Exception ex)
+
+        var offset = (long)(page - 1) * pageSize;
+        var roomPage = await _roomRepository.GetRoomsPageAsync(pageSize, offset, cancellationToken);
+        var totalPages = roomPage.TotalCount == 0
+            ? 0
+            : (int)(((long)roomPage.TotalCount + pageSize - 1) / pageSize);
+
+        return new PagedResponse<RoomResponse>
         {
-            _logger.LogError(
-                ex,
-                "Failed to retrieve room page (page={Page}, pageSize={PageSize}).",
-                page,
-                pageSize);
-            throw;
-        }
+            Items = roomPage.Items.Select(ToResponse).ToArray(),
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = roomPage.TotalCount,
+            TotalPages = totalPages
+        };
     }
 
     /// <summary>

@@ -22,13 +22,13 @@ docker compose up -d
 dotnet run --project riva_BookingService
 ```
 
-PostgreSQL must be healthy **before** the API starts: startup schema initialization has no database-readiness retry. `docker compose up -d` alone does not wait for the healthcheck, so either wait until Compose reports the database as healthy or use this health-waiting alternative before starting the API:
+Start PostgreSQL **before** the API. If it is still starting, startup schema initialization retries transient connection failures (up to 10 attempts, 2 seconds apart, logging each retry) and then fails with the last error; non-transient failures such as bad credentials fail immediately. `docker compose up -d` alone does not wait for the healthcheck, so prefer this health-waiting alternative before starting the API:
 
 ```sh
 docker compose up -d --wait
 ```
 
-The API listens at **http://localhost:5050**. In Development, Swagger UI is at **http://localhost:5050/swagger** (which redirects to the UI page), and the v1 OpenAPI document is at **http://localhost:5050/swagger/v1/swagger.json**. Compose publishes PostgreSQL on **localhost:5433** (container port 5432).
+The API listens at **http://localhost:5050**. In Development, Swagger UI is at **http://localhost:5050/swagger** (which redirects to the UI page), and the v1 OpenAPI document is at **http://localhost:5050/swagger/v1/swagger.json**. Compose publishes PostgreSQL on **localhost:5440** (container port 5432).
 
 Build and test with:
 
@@ -142,6 +142,8 @@ All booking list responses are unpaginated JSON arrays. Room lookup is the excep
 | GET | `/v1/users/{userId}/bookings` | `200`; active/upcoming bookings for one user |
 
 Bare `GET /v1/rooms` defaults to `page=1&pageSize=2`; with current seed data it returns **two items**, `totalCount=5`, and `totalPages=3`. `pageSize=50` returns all five rooms. Page size is limited to 50. Invalid paging returns `400`, including `page < 1`, `pageSize < 1`, or `pageSize > 50`. A page beyond the available range returns `200` with empty `items`.
+
+The small default page size deliberately demonstrates pagination with only five seeded rooms. Both Angular apps need every room at once (timeline rows and per-room availability), so they request `page=1&pageSize=50` and use only `items`; this assumes at most 50 rooms.
 
 Creation requires strictly future timestamps. ISO-8601 values must end in uppercase `Z`, have zero seconds/fractional seconds, and align to `:00`, `:15`, `:30`, or `:45`. `+00:00`, offset-less values, non-UTC offsets, and off-grid values such as `:07` are rejected. Durations are half-open `[startUtc,endUtc)` ranges, with a **15-minute minimum and 14-day maximum**; multi-day bookings split at UTC midnight.
 

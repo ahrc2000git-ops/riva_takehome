@@ -717,6 +717,94 @@ public sealed class ConcurrencyTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Releases 20 mutually non-overlapping POSTs and proves every one commits, with no false conflicts, deadlocks, or pool failures.
+    /// The different-rooms case proves unrelated rooms proceed in parallel; the same-room case queues all 20 behind one room
+    /// lock and checks each insert against the others' just-committed slots, including adjacent half-open windows and a
+    /// midnight-crossing multi-day booking.
+    /// </summary>
+    /// <param name="sameRoom">True to put all 20 windows in one owned room; false to give each request its own room.</param>
+    /// <returns>A task representing the all-success load burst and exact per-request persistence checks.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Race_13_twenty_non_overlapping_posts_all_commit(bool sameRoom)
+    {
+        const int requestCount = 20;
+        var roomIds = new List<Guid>();
+        for (var index = 0; index < (sameRoom ? 1 : requestCount); index++)
+        {
+            roomIds.Add(await _scope.CreateRoomAsync());
+        }
+
+        var windows = sameRoom ? SameRoomWindows() : DifferentRoomWindows();
+        Assert.Equal(requestCount, windows.Length);
+        var requests = windows.Select((window, index) => new PostOperation(
+            roomIds[sameRoom ? 0 : index],
+            SeedTestData.UsersById[index % SeedTestData.UsersById.Length].UserId,
+            window.Start,
+            window.End,
+            _fixture.Factory)).ToArray();
+        var expectedSlotCount = requests.Sum(request => ListReadTestScope.SplitDaily(request.StartUtc, request.EndUtc).Count);
+
+        var results = await LaunchPostsAsync(requests);
+        try
+        {
+            Assert.Equal(requestCount, results.Length);
+            var statusCounts = results
+                .GroupBy(result => (int)result.Response.StatusCode)
+                .ToDictionary(group => group.Key, group => group.Count());
+            Assert.Equal(new Dictionary<int, int> { [201] = requestCount }, statusCounts);
+
+            var winners = new List<JsonElement>();
+            foreach (var result in results)
+            {
+                var winner = await ReadCreatedAsync(result.Response, result.Operation);
+                winners.Add(winner);
+                await AssertWinnerAsync(result.Operation, winner);
+            }
+
+            Assert.Equal(requestCount, winners.Select(Id).Distinct().Count());
+            await AssertRoomStateAsync(roomIds, requestCount, requestCount, expectedSlotCount, expectedSlotCount);
+            await AssertOnlyWinnersAsync(roomIds, winners);
+        }
+        finally
+        {
+            DisposeResponses(results);
+        }
+    }
+
+    /// <summary>
+    /// Supplies 20 distinct one-hour windows (four days, five per day) for the one-room-per-request Race 13 case.
+    /// </summary>
+    /// <returns>Twenty windows; none share both a room and a time because each request gets its own room.</returns>
+    private static (DateTimeOffset Start, DateTimeOffset End)[] DifferentRoomWindows() =>
+        Enumerable.Range(0, 20).Select(index =>
+        {
+            var start = Utc(2026, 1, 20 + index / 5, 8 + 2 * (index % 5), 0);
+            return (start, start.AddHours(1));
+        }).ToArray();
+
+    /// <summary>
+    /// Supplies 20 pairwise non-overlapping windows for one room: 18 back-to-back 30-minute windows sharing endpoints,
+    /// a midnight-crossing two-day window, and a window starting exactly where the multi-day one ends.
+    /// </summary>
+    /// <returns>Twenty windows that must all be accepted in the same room under half-open overlap rules.</returns>
+    private static (DateTimeOffset Start, DateTimeOffset End)[] SameRoomWindows()
+    {
+        var dayStart = Utc(2026, 1, 25, 8, 0);
+        var adjacent = Enumerable.Range(0, 18)
+            .Select(index => (dayStart.AddMinutes(30 * index), dayStart.AddMinutes(30 * (index + 1))));
+        var multiDayStart = Utc(2026, 1, 26, 22, 0);
+        var multiDayEnd = Utc(2026, 1, 27, 2, 0);
+        return
+        [
+            .. adjacent,
+            (multiDayStart, multiDayEnd),
+            (multiDayEnd, multiDayEnd.AddHours(1))
+        ];
+    }
+
+    /// <summary>
     /// Removes only rows owned by this scenario after each test, leaving seeded reference data untouched.
     /// </summary>
     /// <returns>A task representing scoped asynchronous cleanup.</returns>

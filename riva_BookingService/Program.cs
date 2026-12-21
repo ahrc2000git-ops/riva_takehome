@@ -69,7 +69,13 @@ app.MapControllers();
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var initializer = scope.ServiceProvider.GetRequiredService<IDatabaseInitializer>();
-    await initializer.InitializeAsync(app.Lifetime.ApplicationStopping);
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    // PostgreSQL may still be starting (e.g. Compose launched without --wait); retry transient failures.
+    await DatabaseStartupRetry.RunAsync(
+        initializer.InitializeAsync,
+        startupLogger,
+        app.Lifetime.ApplicationStopping);
 }
 
 await app.RunAsync();

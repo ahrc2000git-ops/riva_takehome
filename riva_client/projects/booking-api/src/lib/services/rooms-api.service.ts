@@ -18,6 +18,10 @@ export class RoomsApiService {
 
   /**
    * Loads exactly page 1 with page size 50 and removes the pagination envelope.
+   * Assumption: the venue has at most 50 rooms (the API's maximum page size), so one page holds
+   * every room. Both apps need all rooms at once (timeline rows, per-room availability), so the
+   * paging metadata is not used; a 51st room would not be shown. Pagination itself is demonstrated
+   * at the API level (default pageSize=2 on GET /v1/rooms).
    * Inputs: none. Output: an Observable of room items in API order; HTTP errors propagate unchanged.
    */
   getAllRooms(): Observable<RoomResponse[]> {

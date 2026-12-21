@@ -1,7 +1,6 @@
 // File: RoomServiceTests.cs
 // Unit tests for RoomService edge cases such as totalPages = 0 when the rooms table is empty.
 
-using Microsoft.Extensions.Logging.Abstractions;
 using RivaBookingService.Services;
 using Xunit;
 
@@ -16,7 +15,7 @@ public sealed class RoomServiceTests
     [Fact]
     public async Task GetRoomsAsync_returns_zero_total_pages_when_no_rooms_exist()
     {
-        var service = new RoomService(new EmptyRoomRepositoryStub(), NullLogger<RoomService>.Instance);
+        var service = new RoomService(new EmptyRoomRepositoryStub());
 
         var result = await service.GetRoomsAsync(page: 1, pageSize: 2, CancellationToken.None);
 

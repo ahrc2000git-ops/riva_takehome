@@ -1,4 +1,4 @@
-// File: DatabaseInitializer.cs
+﻿// File: DatabaseInitializer.cs
 // Runs idempotent PostgreSQL DDL (extension, tables, inline constraints) and deterministic room/user seeding.
 
 using Dapper;
@@ -47,6 +47,19 @@ public sealed class DatabaseInitializer(NpgsqlDataSource dataSource) : IDatabase
                 tstzrange(slot_start_utc, slot_end_utc, '[)') WITH &&
             ) WHERE (cancelled_at_utc IS NULL)
         );
+
+        -- PostgreSQL does not index foreign-key columns automatically. Each FK gets an index whose leading
+        -- column is the FK, so joins, slot lookups by booking, and room/user-scoped reads avoid full scans.
+        -- booking_slots.room_id is already the leading column of the GiST exclusion constraint above.
+        CREATE INDEX IF NOT EXISTS ix_booking_slots_booking_id
+            ON booking_slots (booking_id);
+
+        -- Room- and user-scoped list views filter on the FK and order by the original parent start.
+        CREATE INDEX IF NOT EXISTS ix_bookings_room_id_start
+            ON bookings (room_id, booking_start_utc);
+
+        CREATE INDEX IF NOT EXISTS ix_bookings_booked_by_user_id_start
+            ON bookings (booked_by_user_id, booking_start_utc);
         """;
 
     private static readonly RoomSeed[] Rooms =

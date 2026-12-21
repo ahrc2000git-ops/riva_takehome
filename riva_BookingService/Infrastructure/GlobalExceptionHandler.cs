@@ -1,5 +1,6 @@
 // File: GlobalExceptionHandler.cs
-// Logs unhandled exceptions and translates known domain exceptions into RFC 7807 ProblemDetails via IProblemDetailsService.
+// The single place request failures are logged: domain exceptions as warnings, unexpected ones as errors.
+// Translates known domain exceptions into RFC 7807 ProblemDetails via IProblemDetailsService.
 
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -46,21 +47,25 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
             _ => (0, string.Empty, null)
         };
 
+        var request = httpContext.Request;
+
         if (statusCode == 0)
         {
             _logger.LogError(
                 exception,
-                "Unhandled exception on {Method} {Path}.",
-                httpContext.Request.Method,
-                httpContext.Request.Path.Value);
+                "Unhandled exception on {Method} {Path}{Query}.",
+                request.Method,
+                request.Path.Value,
+                request.QueryString.Value);
             return false;
         }
 
         _logger.LogWarning(
-            "Domain exception mapped to HTTP {StatusCode} on {Method} {Path}: {Message}",
+            "Domain exception mapped to HTTP {StatusCode} on {Method} {Path}{Query}: {Message}",
             statusCode,
-            httpContext.Request.Method,
-            httpContext.Request.Path.Value,
+            request.Method,
+            request.Path.Value,
+            request.QueryString.Value,
             exception.Message);
 
         var problem = new ProblemDetails

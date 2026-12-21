@@ -7,7 +7,7 @@ services:
       # Local development only; never reuse this password outside this Compose service.
       POSTGRES_PASSWORD: riva
     ports:
-      - "5433:5432"
+      - "5440:5432"
     volumes:
       - riva_postgres_data:/var/lib/postgresql/data
     healthcheck:

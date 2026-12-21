@@ -51,6 +51,44 @@ public sealed class DatabaseInitializerTests
     }
 
     /// <summary>
+    /// Verifies every foreign key has an index whose leading column is the FK column, so FK joins and lookups never
+    /// fall back to full table scans. Covers future FKs too: adding one without an index fails this test.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Fact]
+    public async Task InitializeAsync_creates_a_supporting_index_for_every_foreign_key()
+    {
+        await new DatabaseInitializer(_fixture.DataSource).InitializeAsync();
+        await using var connection = await _fixture.DataSource.OpenConnectionAsync();
+
+        var foreignKeyCount = await connection.ExecuteScalarAsync<long>(
+            """
+            SELECT count(*)
+            FROM pg_constraint
+            WHERE contype = 'f'
+              AND connamespace = to_regnamespace(current_schema());
+            """);
+
+        var unindexed = (await connection.QueryAsync<string>(
+            """
+            SELECT c.conrelid::regclass::text || '.' || a.attname
+            FROM pg_constraint AS c
+            INNER JOIN pg_attribute AS a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+            WHERE c.contype = 'f'
+              AND c.connamespace = to_regnamespace(current_schema())
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM pg_index AS i
+                  WHERE i.indrelid = c.conrelid
+                    AND i.indkey[0] = c.conkey[1])
+            ORDER BY 1;
+            """)).ToArray();
+
+        Assert.Equal(4, foreignKeyCount);
+        Assert.Empty(unindexed);
+    }
+
+    /// <summary>
     /// Queries ordered room and user rows from PostgreSQL to compare before and after repeated initialization.
     /// </summary>
     /// <returns>Snapshot containing all rooms and users currently stored in PostgreSQL.</returns>

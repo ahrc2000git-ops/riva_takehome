@@ -1,8 +1,8 @@
 // File: RoomsController.cs
 // Exposes thin HTTP endpoints for paginated room lookup and room-scoped active bookings.
+// Failures propagate to GlobalExceptionHandler, which logs them once and writes RFC 7807 ProblemDetails.
 
 using Microsoft.AspNetCore.Mvc;
-using RivaBookingService.Exceptions;
 using RivaBookingService.Infrastructure;
 using RivaBookingService.Models.Dtos;
 using RivaBookingService.Services;
@@ -15,22 +15,16 @@ public sealed class RoomsController : ControllerBase
 {
     private readonly IRoomService _roomService;
     private readonly IBookingService _bookingService;
-    private readonly ILogger<RoomsController> _logger;
 
     /// <summary>
     /// Creates a rooms controller that delegates room-page and room-scoped booking operations to its services.
     /// </summary>
     /// <param name="roomService">Scoped service responsible for room-page retrieval and validation.</param>
     /// <param name="bookingService">Scoped service responsible for room-scoped active booking lists.</param>
-    /// <param name="logger">Structured logger for request-level error and warning diagnostics.</param>
-    public RoomsController(
-        IRoomService roomService,
-        IBookingService bookingService,
-        ILogger<RoomsController> logger)
+    public RoomsController(IRoomService roomService, IBookingService bookingService)
     {
         _roomService = roomService ?? throw new ArgumentNullException(nameof(roomService));
         _bookingService = bookingService ?? throw new ArgumentNullException(nameof(bookingService));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
@@ -49,33 +43,8 @@ public sealed class RoomsController : ControllerBase
         [FromQuery] string? date = null,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
-            return await _bookingService.GetActiveRoomBookingsAsync(id, date, cancellationToken);
-        }
-        catch (Exception ex) when (ex is BookingValidationException or EntityNotFoundException)
-        {
-            _logger.LogWarning(
-                "GET /v1/rooms/{RoomId}/bookings failed for date {Date}: {Message}",
-                id,
-                date,
-                ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Unexpected error handling GET /v1/rooms/{RoomId}/bookings for date {Date}.",
-                id,
-                date);
-            throw;
-        }
+        date = BookingListInputValidator.GetOptionalQueryValue(Request.Query, nameof(date));
+        return await _bookingService.GetActiveRoomBookingsAsync(id, date, cancellationToken);
     }
 
     /// <summary>
@@ -87,37 +56,10 @@ public sealed class RoomsController : ControllerBase
     /// <returns>The requested paginated room response.</returns>
     [HttpGet]
     [ProducesResponseType(typeof(PagedResponse<RoomResponse>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest, "application/problem+json")]
     public async Task<PagedResponse<RoomResponse>> GetRoomsAsync(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 2,
-        CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            return await _roomService.GetRoomsAsync(page, pageSize, cancellationToken);
-        }
-        catch (BookingValidationException ex)
-        {
-            _logger.LogWarning(
-                "Invalid GET /v1/rooms request (page={Page}, pageSize={PageSize}): {Message}",
-                page,
-                pageSize,
-                ex.Message);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Unexpected error handling GET /v1/rooms (page={Page}, pageSize={PageSize}).",
-                page,
-                pageSize);
-            throw;
-        }
-    }
+        CancellationToken cancellationToken = default) =>
+        await _roomService.GetRoomsAsync(page, pageSize, cancellationToken);
 }

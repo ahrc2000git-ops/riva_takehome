@@ -25,15 +25,15 @@ public sealed class BookingRepositoryForeignKeyTests
     }
 
     /// <summary>
-    /// Verifies a missing room or user raises EntityNotFoundException instead of escaping as PostgresException,
-    /// and leaves neither the uniquely scoped parent booking nor any of its child slots persisted.
+    /// Verifies a missing room or user raises EntityNotFoundException naming the missing reference instead of
+    /// escaping as PostgresException, and leaves neither the parent booking nor any of its child slots persisted.
     /// </summary>
     /// <param name="roomIsMissing">True to use an unknown room and seeded user; false to use a seeded room and unknown user.</param>
-    /// <returns>A task representing the asynchronous foreign-key translation and rollback test.</returns>
+    /// <returns>A task representing the asynchronous missing-reference and no-partial-write test.</returns>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CreateBookingAsync_with_missing_reference_translates_23503_and_rolls_back(
+    public async Task CreateBookingAsync_with_missing_reference_throws_not_found_and_writes_nothing(
         bool roomIsMissing)
     {
         var bookingId = Guid.NewGuid();
@@ -72,7 +72,9 @@ public sealed class BookingRepositoryForeignKeyTests
         var exception = await Assert.ThrowsAsync<EntityNotFoundException>(
             () => repository.CreateBookingAsync(booking, slots));
 
-        Assert.False(string.IsNullOrWhiteSpace(exception.Message));
+        Assert.Equal(
+            roomIsMissing ? $"Room '{roomId}' was not found." : $"Active user '{userId}' was not found.",
+            exception.Message);
         var after = await GetScopedRowCountsAsync(bookingId);
         Assert.Equal(before, after);
         Assert.Equal((0L, 0L), after);
