@@ -62,6 +62,19 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly subscriptions = new Subscription();
   private lastFailedOperation: 'users' | 'rooms' | 'occupancy' | 'stays' | null = null;
   private lastFinderSelectionKey = JSON.stringify(['', '', '', '']);
+
+  /**
+   * Last calculated suite cards and the inputs they were calculated from. Change detection (including every clock
+   * tick) reads availableSuites several times; the cards are only recalculated when the range, the rooms array, or
+   * the active-bookings array changes. Both arrays are always replaced on reload, never mutated in place.
+   */
+  private suitesCache: {
+    rooms: RoomResponse[];
+    bookings: BookingResponse[];
+    startUtc: string;
+    endUtc: string;
+    suites: SuiteAvailability[];
+  } | null = null;
   private finderSelectionRevision = 0;
 
   /**
@@ -239,6 +252,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   /**
    * Calculates each API room independently and omits every room without a 15-minute free interval.
+   * Reuses the previous result while the range, rooms, and active bookings are unchanged.
    * Inputs: current rooms, unfiltered active BookingSlots, and positive effective range. Output: renderable suite cards.
    */
   get availableSuites(): SuiteAvailability[] {
@@ -246,12 +260,30 @@ export class AppComponent implements OnInit, OnDestroy {
     if (selected === null || Date.parse(selected.endUtc) <= Date.parse(selected.startUtc)) {
       return [];
     }
-    return this.rooms
+    const cache = this.suitesCache;
+    if (
+      cache !== null &&
+      cache.rooms === this.rooms &&
+      cache.bookings === this.activeBookings &&
+      cache.startUtc === selected.startUtc &&
+      cache.endUtc === selected.endUtc
+    ) {
+      return cache.suites;
+    }
+    const suites = this.rooms
       .map((room) => ({
         room,
         openWindows: StayAvailability.openWindows(room.roomId, selected, this.activeBookings),
       }))
       .filter((suite) => suite.openWindows.length > 0);
+    this.suitesCache = {
+      rooms: this.rooms,
+      bookings: this.activeBookings,
+      startUtc: selected.startUtc,
+      endUtc: selected.endUtc,
+      suites,
+    };
+    return suites;
   }
 
   /**

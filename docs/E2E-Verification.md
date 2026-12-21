@@ -1,5 +1,18 @@
 # RIVA-8 Backend End-to-End Verification
 
+> **Note — recorded 2026-12-17; the code has changed since.** This log is the RIVA-8 live run as executed. It
+> was captured with the reusable seed script added in commit `d58cc49` (the revision line below names the RIVA-8 base
+> commit it started from). Later changes that this log does not reflect:
+>
+> - Compose PostgreSQL moved from host port `5433` to **`5440`** (the API is still on `5050`).
+> - Startup now retries transient database-connection failures instead of failing immediately.
+> - Foreign-key indexes were added, and `POST /v1/bookings` now runs as a single SQL statement
+>   (see [Performance-Improvements.md](Performance-Improvements.md)). The HTTP contract, status codes and response
+>   bodies are unchanged.
+> - The automated suite has grown from 225 tests (13 concurrency cases) to 232 tests (15 concurrency cases).
+>
+> To re-verify against the current code, repeat the steps below using port `5440` for direct database access.
+
 ## Scope and Environment
 
 This is a fresh, data-backed live End-to-End verification record executed directly against the running `riva_BookingService` Kestrel process (`http://localhost:5050`) and a freshly reset local Docker Compose PostgreSQL 16 instance (`localhost:5433`). No xUnit, `WebApplicationFactory`, TestServer, or Testcontainers request is used as live evidence below; automated build/test checks are recorded separately in the Build & Automated Verification section.

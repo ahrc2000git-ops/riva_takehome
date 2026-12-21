@@ -8,6 +8,7 @@ Riva is a **.NET 10 ASP.NET Core Web API** backed by **PostgreSQL 16**, using **
 
 - .NET 10 SDK
 - Docker with Compose
+- For the Angular apps and Playwright tests only: **Node.js 22.22.3+, 24.15.0+, or 26.0.0+** with npm (see [Frontend Prerequisites](#frontend-prerequisites))
 - Optional for manual verification: `curl` and `jq`
 
 Run all commands from the **repository root**.
@@ -48,9 +49,47 @@ The following reset is **destructive to the disposable local Compose data only**
 docker compose down -v && docker compose up -d --wait
 ```
 
-The reviewer-oriented live execution record, including cold start, restart, seeded single-day/few-hours/midnight-crossing/multi-day verification, all 10 routes, error/privacy checks, and live 100-request concurrency checks, is in [docs/E2E-Verification.md](docs/E2E-Verification.md), backed by the reusable E2E booking seed script in [riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql](riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql).
+The reviewer-oriented live execution record (captured on 2026-12-17; see its note on later changes), including cold start, restart, seeded single-day/few-hours/midnight-crossing/multi-day verification, all 10 routes, error/privacy checks, and live 100-request concurrency checks, is in [docs/E2E-Verification.md](docs/E2E-Verification.md), backed by the reusable E2E booking seed script in [riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql](riva_test/BookingServiceTest/E2eSeedData/seed_e2e_bookings.sql).
 
 ## Frontend Quickstart (Two Angular Apps)
+
+### Frontend Prerequisites
+
+| Tool | Required version | Notes |
+|---|---|---|
+| Node.js | **22.22.3 or later 22.x**, **24.15.0 or later 24.x**, or **26.0.0+** | Required by Angular CLI 22.3. Older versions, such as Node 22.15, fail with `The Angular CLI requires a minimum Node.js version`. Verified with Node 24.15.0. |
+| npm | 11.x (ships with the Node versions above) | The workspace declares `npm@11.20.0`; the npm bundled with Node 24.15.0 (11.12.1) also works. |
+| Angular | **22.3** (`@angular/core` 22.3.4, `@angular/cli` and `@angular/build` 22.3.2) | Installed **locally** by `npm install` and pinned by `package-lock.json`. Do **not** install Angular CLI globally; the npm scripts use the local CLI. |
+| TypeScript / RxJS | 6.0.2 / 7.8.2 | Installed locally by `npm install`. |
+
+Check your Node version first:
+
+```sh
+node -v
+```
+
+If it is below the minimum, install a supported version. A version manager lets you switch without replacing a Node install that other projects need:
+
+- **Windows** ([nvm-windows](https://github.com/coreybutler/nvm-windows/releases)): install it, open a new terminal, then:
+
+  ```sh
+  nvm install 24.15.0
+  nvm use 24.15.0
+  ```
+
+  `nvm use` switches the Node version for the whole machine (it may need an administrator terminal). To use it only in the current PowerShell session instead, prepend it to `PATH`, for example `$env:Path = "$env:LOCALAPPDATA\nvm\v24.15.0;" + $env:Path`. The folder depends on where nvm-windows is installed.
+- **macOS / Linux** ([nvm](https://github.com/nvm-sh/nvm#installing-and-updating)): install it, open a new terminal, then:
+
+  ```sh
+  nvm install 24.15.0
+  nvm use 24.15.0
+  ```
+
+- **Without a version manager:** download the Node.js 24 LTS installer from [nodejs.org](https://nodejs.org/en/download). This replaces your system Node version.
+
+Confirm with `node -v` (expect `v24.15.0` or another supported version) and `npm -v`. After `npm install` (below), `npx ng version` in `riva_client` shows the local Angular CLI 22.3.2.
+
+### Run the Apps
 
 Start the live API prerequisites from the repository root. The API must be available at **http://localhost:5050** before either Angular application is used:
 
@@ -115,7 +154,7 @@ The authoritative non-overlap invariant is a **partial PostgreSQL GiST exclusion
 
 An in-process `SemaphoreSlim`, application queue, or cache cannot provide equivalent multi-instance correctness; a global application lock would also serialize unrelated rooms. Check-then-insert alone has a race between checking and committing. The room-scoped `FOR UPDATE` creation lock gives same-room multi-row GiST inserts one lock order, preventing multi-day deadlocks while unrelated rooms proceed independently; it does **not** replace the exclusion constraint.
 
-Creation writes the parent and all ordered daily slots in one transaction. Cancellation uses parent-row locking, guarded updates restricted to active rows, transactions, and last-active-slot parent rollup. `bookings` intentionally has **no duplicate GiST constraint**: active daily slots are the sole occupancy source of truth, so a second parent-range constraint would duplicate writes and enforcement and break single-day partial cancellation of multi-day bookings.
+Creation is a single SQL statement: it takes the room lock, checks the user, and writes the parent and all ordered daily slots atomically in one database round trip. Cancellation uses parent-row locking, guarded updates restricted to active rows, transactions, and last-active-slot parent rollup. `bookings` intentionally has **no duplicate GiST constraint**: active daily slots are the sole occupancy source of truth, so a second parent-range constraint would duplicate writes and enforcement and break single-day partial cancellation of multi-day bookings.
 
 On creation conflict, SQLSTATE `23P01` causes rollback and translation to `409 Conflict`. Occupied windows are queried **after rollback on the same open connection**, avoiding a nested connection-pool checkout. The complete rationale and consequences are recorded in:
 
@@ -166,7 +205,7 @@ Conflict errors contain no `bookedByUserId`, `bookedByUserName`, booker GUID, or
 - **Gemini Neon:** grilling, domain modeling, architecture planning, two-axis code review, and orchestration of the custom Python `run_harness.py` TDD harness.
 - **Kimi K3.1 Pro:** execution inside `run_harness.py` for each agent step—researcher, planner, tester, coder, and evaluator.
 
-The repository records how outputs were checked and changed rather than treating generated output as self-certifying. Each harness cycle used executable tests in red/green cycles, independent evaluation against a held-out rubric, and Standards/Spec review axes. Examples of accepted hardening include extracting shared SQL/error-translation helpers, correcting validation and slot-boundary behavior, adding the room-scoped creation lock after a real multi-day deadlock race, and reusing the post-rollback connection for conflict reads. Rejected designs include application-only locking, queue/cache-based correctness, check-then-insert, and duplicate parent GiST enforcement. The supporting design and process evidence is in [docs/Exploratory-Chat.md](docs/Exploratory-Chat.md), [docs/Grilling-Session.md](docs/Grilling-Session.md), [docs/Dev_Riv1_Riv6_process.md](docs/Dev_Riv1_Riv6_process.md), [docs/RIVA-7/evals/evaluation.json](docs/RIVA-7/evals/evaluation.json), [docs/improvements/Improvements-Roadmap.md](docs/improvements/Improvements-Roadmap.md), and the ADRs linked above.
+The repository records how outputs were checked and changed rather than treating generated output as self-certifying. Each harness cycle used executable tests in red/green cycles, independent evaluation against a held-out rubric, and Standards/Spec review axes. Examples of accepted hardening include extracting shared SQL/error-translation helpers, correcting validation and slot-boundary behavior, adding the room-scoped creation lock after a real multi-day deadlock race, and reusing the post-rollback connection for conflict reads. Rejected designs include application-only locking, queue/cache-based correctness, check-then-insert, and duplicate parent GiST enforcement. The supporting design and process evidence is in [docs/Coding-Requirements/Exploratory-Chat.md](docs/Coding-Requirements/Exploratory-Chat.md), [docs/Coding-Requirements/Grilling-Session.md](docs/Coding-Requirements/Grilling-Session.md), [docs/Dev_Riv1_Riv6_process.md](docs/Dev_Riv1_Riv6_process.md), [the RIVA-7 evaluation](docs/Development-Process-communication/RIVA-7/evals/evaluation.json), [docs/improvements/Improvements-Roadmap.md](docs/improvements/Improvements-Roadmap.md), and the ADRs linked above.
 
 ## What I'd Improve Next
 

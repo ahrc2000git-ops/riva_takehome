@@ -17,7 +17,7 @@
 
 ## Context Pointers (Read Before Acting)
 - **Domain vocabulary & lifecycle states:** Read `docs/GLOSSARY.md` before naming types, routes, DTOs, or statuses.
-- **Finalized API contract, validation & edge cases:** Read `docs/Grilling-Session.md` (Shared Understanding Summary) before planning, writing tests, or implementing endpoints.
+- **Finalized API contract, validation & edge cases:** Read `docs/Coding-Requirements/Grilling-Session.md` (Shared Understanding Summary) before planning, writing tests, or implementing endpoints.
 - **Architectural trade-offs & guardrails:** Read `docs/adr/0001-split-bookings-into-per-day-slots.md` through `0004-explicit-sql-and-idempotent-startup-initializer.md` before changing schema, concurrency, users, or startup SQL.
 - **Ticket sequence & scope boundaries:** Read `docs/Task-Breakdown.md` when checking prerequisite tickets or deliverable boundaries.
 - **Swagger:** Keep Swagger UI (`/swagger` & `/swagger/v1/swagger.json`) enabled in Development so endpoints can be tested manually. Do **not** add per-ticket Swagger/OpenAPI schema test suites — the single existing `SwaggerSmokeTests` `200 OK` check is sufficient.

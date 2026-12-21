@@ -27,7 +27,7 @@
    cd /Users/ali/ali-Agents/Agent_learning
    .venv/bin/python run_harness.py https://app.clickup.com/t/1k5uf05r26z --workspace /Users/ali/code_assign/riva_takehome
    ```
-3. After each Evaluator-approved run, archive the run's locked `spec.md` into `docs/<TICKET>/spec.md` and `eval-rubric.md` + `evaluation.json` into `docs/<TICKET>/evals/` (e.g. `docs/RIVA-1/`), inspect `git diff --cached`, commit the staged changes, and run the next ticket URL in sequence.
+3. After each Evaluator-approved run, archive the run's locked `spec.md` into `docs/Development-Process-communication/<TICKET>/spec.md` and `eval-rubric.md` + `evaluation.json` into `docs/Development-Process-communication/<TICKET>/evals/` (e.g. `docs/Development-Process-communication/RIVA-1/`), inspect `git diff --cached`, commit the staged changes, and run the next ticket URL in sequence.
 
 ---
 
@@ -51,7 +51,7 @@ This ticket establishes the single ASP.NET Core 10 Web API project (`riva_Bookin
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`
@@ -97,7 +97,7 @@ Following SOLID and DRY principles, isolate all input/business validation and UT
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`
@@ -152,7 +152,7 @@ This ticket establishes the reusable `WebApplicationFactory` + `Testcontainers.P
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`
@@ -188,7 +188,7 @@ Implement atomic single-day and multi-day booking creation (`POST /v1/bookings`)
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`
@@ -245,7 +245,7 @@ Implement all schedule, room, user, and past booking read endpoints using slot-l
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`
@@ -287,7 +287,7 @@ Implement the two-tier soft-cancellation model (per Q2, Q14, Q15, Q16, Q23, and 
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`
@@ -325,7 +325,7 @@ Synchronize parallel HTTP requests (`Task.WhenAll` with `TaskCompletionSource` /
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`
@@ -364,12 +364,12 @@ Perform a complete end-to-end verification of the backend service against local 
 - Seed data summary (5 Marvel/DC superhero rooms, 15 active single-first-name users, deterministic GUIDs, explicit explanation that adding users / authentication is intentionally out of scope).
 - Concurrency architecture & trade-offs (PostgreSQL partial GiST exclusion constraint on `booking_slots` vs. in-app `SemaphoreSlim`, queue/cache, check-then-insert, and why `bookings` intentionally omits a duplicate GiST constraint), linking `docs/GLOSSARY.md` and `docs/adr/0001`–`0004`.
 - Concise API reference table covering all 10 `/v1` endpoints, RFC 7807 `ProblemDetails`, strict `Z`-UTC + 15-minute alignment, and privacy-safe `409` conflict shape.
-- **Using AI section:** Tools used, how they were directed (grilling + domain modeling + TDD harness), what was checked/changed/rejected, linking `docs/Exploratory-Chat.md` and `docs/Grilling-Session.md`.
+- **Using AI section:** Tools used, how they were directed (grilling + domain modeling + TDD harness), what was checked/changed/rejected, linking `docs/Coding-Requirements/Exploratory-Chat.md` and `docs/Coding-Requirements/Grilling-Session.md`.
 - **What I'd Improve Next:** Forward-only SQL migrations (`DbUp`/Flyway), JWT/SSO authentication & cancellation ownership authorization, room-level IANA timezones, pagination & rate limiting, structured telemetry/observability.
 
 **Reference Docs (read before acting):**
 - `docs/GLOSSARY.md` — canonical domain terms (`Room`, `User`, `Booking`, `BookingSlot`) and lifecycle states (`Upcoming`, `In-Progress`, `Past`, `Cancelled`)
-- `docs/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
+- `docs/Coding-Requirements/Grilling-Session.md` — finalized Q1–Q25 decisions & Shared Understanding Summary
 - `docs/adr/0001-split-bookings-into-per-day-slots.md`
 - `docs/adr/0002-postgres-gist-exclusion-constraint-for-concurrency.md`
 - `docs/adr/0003-seeded-users-without-authentication.md`

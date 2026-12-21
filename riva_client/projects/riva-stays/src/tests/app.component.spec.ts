@@ -13,6 +13,7 @@ import {
 } from '../../../booking-api/src/testing/booking-fixtures';
 import { configureHttpTesting } from '../../../booking-api/src/testing/http-testing';
 import { AppComponent } from '../app/app.component';
+import { StayAvailability } from '../app/finder/stay-availability';
 import { StayClockService } from '../app/finder/stay-clock.service';
 import { MyStaysComponent } from '../app/my-stays/my-stays.component';
 import { ReserveDialogComponent } from '../app/reserve/reserve-dialog.component';
@@ -233,6 +234,40 @@ describe('AppComponent', () => {
     }
     expect(fixture.nativeElement.querySelector('[data-testid="unavailable-count"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Jump to Next Available Window');
+  });
+
+  it('recalculates suite availability only when the range, rooms, or occupancy change', () => {
+    renderApp();
+    const openWindows = vi.spyOn(StayAvailability, 'openWindows');
+    try {
+      // Repeated change detection (as on every clock tick) and repeated getter reads reuse the cached cards.
+      fixture.detectChanges();
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+      expect(component.availableSuites).toBe(component.availableSuites);
+      void component.unavailableCount;
+      void component.showNoAvailability;
+      expect(openWindows).not.toHaveBeenCalled();
+
+      // A new explicit range recalculates once per room.
+      setRange(fixture);
+      expect(openWindows).toHaveBeenCalledTimes(rooms.length);
+      openWindows.mockClear();
+
+      // Reloaded occupancy (a new array) recalculates once per room and removes the now-booked room.
+      component.refreshAll();
+      http.expectOne(ROOMS_URL).flush({
+        items: rooms, page: 1, pageSize: 50, totalCount: rooms.length, totalPages: 1,
+      });
+      openWindows.mockClear();
+      flushOccupancy([busy('room-1', '2026-12-18T10:00:00Z', '2026-12-18T14:00:00Z')]);
+      flushScoped();
+      fixture.detectChanges();
+      expect(openWindows).toHaveBeenCalledTimes(rooms.length);
+      expect(visibleRoomIds(fixture)).toEqual(['room-2']);
+    } finally {
+      openWindows.mockRestore();
+    }
   });
 
   it('renders initial blank-finder cards and native placeholders after asynchronous startup without a final detection hack', async () => {
